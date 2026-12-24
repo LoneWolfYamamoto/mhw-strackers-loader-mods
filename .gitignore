@@ -1,0 +1,4 @@
+obj/
+out/
+__pycache__/
+*.zip
