@@ -26,6 +26,7 @@ MODS = {
     'DrawLimitRaise': ('1.0.1', 'Guiding Lands Draw Limit Raise'),
     'DualBladesSpeed': ('1.0.1', 'Dual Blades Speed'),
     'EldersealDragonBoost': ('1.0.0', 'Elderseal Dragon Boost'),
+    'FastLoad': ('1.0.0', 'Fast Load'),
     'GuardEverything': ('1.0.1', 'Guard Everything'),
     'HuntInFirstPerson': ('1.0.0', 'Hunt in First Person'),
     'LancePierceFlurry': ('1.0.0', 'Lance Pierce and Flurry'),

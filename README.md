@@ -15,6 +15,7 @@ Each mod also has a version for [SharpPluginLoader](https://github.com/Fexty1257
 | [Guiding Lands Draw Limit Raise](https://www.nexusmods.com/monsterhunterworld/mods/9036) | `DrawLimitRaise` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/DrawLimitRaise) |
 | [Dual Blades Speed](https://www.nexusmods.com/monsterhunterworld/mods/9035) | `DualBladesSpeed` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/DualBladesSpeed) |
 | [Elderseal Dragon Boost](https://www.nexusmods.com/monsterhunterworld/mods/9139) | `EldersealDragonBoost` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/EldersealDragonBoost) |
+| [Fast Load](https://www.nexusmods.com/monsterhunterworld/mods/9148) | `FastLoad` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/FastLoad) |
 | [Guard Everything](https://www.nexusmods.com/monsterhunterworld/mods/9135) | `GuardEverything` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/GuardEverything) |
 | [Hunt in First Person](https://www.nexusmods.com/monsterhunterworld/mods/9147) | `HuntInFirstPerson` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/HuntInFirstPerson) |
 | [Lance Pierce and Flurry](https://www.nexusmods.com/monsterhunterworld/mods/9144) | `LancePierceFlurry` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/LancePierceFlurry) |
