@@ -28,6 +28,7 @@ Each mod also has a version for [SharpPluginLoader](https://github.com/Fexty1257
 | [Quest End Auto](https://www.nexusmods.com/monsterhunterworld/mods/9030) | `QuestEndAuto` | 1.1.2 | [C#](https://github.com/LoneWolfYamamoto/QuestEndAuto) |
 | [Quick Guard with Any Guard Weapon](https://www.nexusmods.com/monsterhunterworld/mods/9145) | `QuickGuard` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/QuickGuard) |
 | [Shiny Drops Galore](https://www.nexusmods.com/monsterhunterworld/mods/9115) | `ShinyDropsGalore` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/ShinyDropsGalore) |
+| [Skip Unskippable Cutscenes](https://www.nexusmods.com/monsterhunterworld/mods/9152) | `SkipCutscenes` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/SkipCutscenes) |
 | [Slinger Auto Load](https://www.nexusmods.com/monsterhunterworld/mods/9024) | `SlingerAutoLoad` | 1.0.2 | [C#](https://github.com/LoneWolfYamamoto/SlingerAutoLoad) |
 | [Slinger Mega Barrel Bomb](https://www.nexusmods.com/monsterhunterworld/mods/9133) | `SlingerMegaBarrel` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/SlingerMegaBarrel) |
 | [SnS Slinger Burst First](https://www.nexusmods.com/monsterhunterworld/mods/9021) | `SnsBurstFirst` | 1.0.3 | [C#](https://github.com/LoneWolfYamamoto/SnsBurstFirst) |

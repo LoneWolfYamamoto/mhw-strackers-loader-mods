@@ -39,6 +39,7 @@ MODS = {
     'QuestEndAuto': ('1.1.2', 'Quest End Auto'),
     'QuickGuard': ('1.0.0', 'Quick Guard with Any Guard Weapon'),
     'ShinyDropsGalore': ('1.0.1', 'Shiny Drops Galore'),
+    'SkipCutscenes': ('1.0.0', 'Skip Unskippable Cutscenes'),
     'SlingerAutoLoad': ('1.0.2', 'Slinger Auto Load'),
     'SlingerMegaBarrel': ('1.0.1', 'Slinger Mega Barrel Bomb'),
     'SnsBurstFirst': ('1.0.3', 'SnS Slinger Burst First'),
