@@ -46,7 +46,7 @@ MODS = {
     'SnsQuickGuard': ('1.1.2', 'SnS Quick Guard'),
     'SteamAutoPress': ('1.2.2', 'Steamworks Auto Press'),
     'TargetOnlyYou': ('1.0.0', 'Monsters Target Only You'),
-    'TravelQuick': ('1.1.1', 'Travel Quick'),
+    'TravelQuick': ('1.1.2', 'Travel Quick'),
 }
 FLAGS = ['-std=c++20', '-O2', '-Wall', '-Wextra', '-Werror', '-fno-exceptions', '-fno-rtti', '-static', '-s']
 BASE = os.path.join(HERE, 'base'); OBJ = os.path.join(HERE, 'obj', 'base')

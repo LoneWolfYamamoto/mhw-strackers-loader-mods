@@ -35,7 +35,7 @@ Each mod also has a version for [SharpPluginLoader](https://github.com/Fexty1257
 | [SnS Quick Guard](https://www.nexusmods.com/monsterhunterworld/mods/9019) | `SnsQuickGuard` | 1.1.2 | [C#](https://github.com/LoneWolfYamamoto/SnsQuickGuard) |
 | [Steamworks Auto Press](https://www.nexusmods.com/monsterhunterworld/mods/9034) | `SteamAutoPress` | 1.2.2 | [C#](https://github.com/LoneWolfYamamoto/SteamAutoPress) |
 | [Monsters Target Only You](https://www.nexusmods.com/monsterhunterworld/mods/9138) | `TargetOnlyYou` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/TargetOnlyYou) |
-| [Travel Quick](https://www.nexusmods.com/monsterhunterworld/mods/9031) | `TravelQuick` | 1.1.1 | [C#](https://github.com/LoneWolfYamamoto/TravelQuick) |
+| [Travel Quick](https://www.nexusmods.com/monsterhunterworld/mods/9031) | `TravelQuick` | 1.1.2 | [C#](https://github.com/LoneWolfYamamoto/TravelQuick) |
 
 ## What is in here
 
