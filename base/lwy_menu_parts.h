@@ -34,6 +34,7 @@ int Notices(const NoticeLine*& lines);           // what is to be seen now, the 
 struct Options { int key; bool ja; float scale; };      // of LoneWolfMenu.ini
 const Options& MenuOptions();
 void ChooseLanguage(bool ja);
+const char* OtherMenuKey();                      // the key of the menu of the SharpPluginLoader versions, "" when it is not there
 
 // ---------- lwy_menu_draw.cpp ----------
 enum class Drawing { Ready, NotYet, Never };     // NotYet: the game has not made its picture yet

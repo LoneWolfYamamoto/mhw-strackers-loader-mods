@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cwchar>
 #include <initializer_list>
 #include <iterator>
 
@@ -84,6 +85,82 @@ void ReadOptions() {
     char name[48];
     KeyName(gOptions.key, name, sizeof name);
     Log("menu: this DLL runs the menu for all mods; key %s, language %s, size %g", name, gOptions.ja ? "ja" : "en", static_cast<double>(gOptions.scale));
+}
+
+// ---------- the other menu ----------
+// The SharpPluginLoader versions have a menu of their own. It is there when SharpPluginLoader runs and one of their DLLs below CSharp has the
+// menu built in (its name stands in the DLL). A thread looks for that once, because some megabytes may have to be read.
+constexpr char kOtherMenu[] = "EmbeddedModMenu";
+constexpr DWORD kLargestDll = 8u << 20;
+std::atomic<bool> gOtherMenu{false};
+char gOtherKey[24];                              // game thread: as it stands in ModMenuSettings.json, read each time the menu opens
+
+HANDLE OpenToRead(const wchar_t* path) {
+    return CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+}
+
+bool HasOtherMenu(const wchar_t* path, char* room) {
+    HANDLE h = OpenToRead(path);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    DWORD size = 0;
+    if (!ReadFile(h, room, kLargestDll, &size, nullptr)) size = 0;
+    CloseHandle(h);
+    return std::search(room, room + size, kOtherMenu, kOtherMenu + sizeof kOtherMenu - 1) != room + size;
+}
+
+// all DLLs in one folder, and in the folders in it
+bool LookIn(const wchar_t* folder, bool deeper, char* room) {
+    wchar_t path[MAX_PATH];
+    WIN32_FIND_DATAW f;
+    if (_snwprintf_s(path, std::size(path), _TRUNCATE, L"%s\\*", folder) < 0) return false;
+    HANDLE h = FindFirstFileW(path, &f);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    bool found = false;
+    do {
+        if (f.cFileName[0] == L'.' || _snwprintf_s(path, std::size(path), _TRUNCATE, L"%s\\%s", folder, f.cFileName) < 0) continue;
+        const std::size_t n = std::wcslen(f.cFileName);
+        if (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) found = deeper && _wcsicmp(f.cFileName, L"Loader") != 0 && LookIn(path, false, room);
+        else if (n > 4 && _wcsicmp(f.cFileName + n - 4, L".dll") == 0) found = HasOtherMenu(path, room);
+    } while (!found && FindNextFileW(h, &f));
+    FindClose(h);
+    return found;
+}
+
+bool OtherPath(wchar_t (&to)[MAX_PATH], const wchar_t* rest) {               // below nativePC\plugins
+    const wchar_t* name = std::wcsrchr(gIniPath, L'\\');
+    return name && _snwprintf_s(to, std::size(to), _TRUNCATE, L"%.*s%s", static_cast<int>(name + 1 - gIniPath), gIniPath, rest) >= 0;
+}
+
+DWORD WINAPI LookForOtherMenu(void*) {
+    wchar_t folder[MAX_PATH];
+    void* room = OtherPath(folder, L"CSharp") ? VirtualAlloc(nullptr, kLargestDll, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) : nullptr;
+    if (!room) return 0;
+    gOtherMenu.store(LookIn(folder, true, static_cast<char*>(room)));
+    VirtualFree(room, 0, MEM_RELEASE);
+    return 0;
+}
+
+// "MenuKey": "F6" in ModMenuSettings.json. Without a key that can be shown it is F5, as in that menu.
+void ReadOtherKey() {
+    gOtherKey[0] = 0;
+    wchar_t path[MAX_PATH];
+    if (!gOtherMenu.load() || !GetModuleHandleW(L"coreclr.dll") || !OtherPath(path, L"CSharp\\ModMenuSettings\\ModMenuSettings.json")) return;
+    HANDLE h = OpenToRead(path);
+    if (h == INVALID_HANDLE_VALUE) return;
+    static char text[32768];
+    DWORD size = 0;
+    if (!ReadFile(h, text, sizeof text - 1, &size, nullptr)) size = 0;
+    CloseHandle(h);
+    text[size] = 0;
+    char key[sizeof gOtherKey] = "";
+    const char* at = std::strstr(text, "\"MenuKey\"");
+    if (at) at = std::strchr(at + 9, ':');
+    if (at) at += 1 + std::strspn(at + 1, " \t\r\n");
+    if (at && *at == '"') {
+        const std::size_t n = std::strspn(at + 1, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+");
+        if (n && n < sizeof key && at[1 + n] == '"') std::memcpy(key, at + 1, n);
+    }
+    std::snprintf(gOtherKey, sizeof gOtherKey, "%s", key[0] ? key : "F5");
 }
 
 // ---------- the messages of the game's window (window thread) ----------
@@ -419,6 +496,7 @@ void OpenMenu(Shared* s) {
     gCount = 0;
     gLost = false;
     ReleaseSRWLockExclusive(&gListLock);
+    ReadOtherKey();
     gOpen = true;
     gGivingBack = false;
     gLeadsHere = 0;
@@ -458,6 +536,7 @@ void FindRole(Shared* s) {
     gRole = host == static_cast<std::uint32_t>(own) + 1 ? Role::Host : Role::Other;
     if (gRole != Role::Host) return;
     ReadOptions();
+    if (HANDLE h = CreateThread(nullptr, 0, LookForOtherMenu, nullptr, 0, nullptr)) CloseHandle(h);
     if (!CodeAsExpected()) Broken("the game's program is not as expected");
 }
 
@@ -577,6 +656,8 @@ bool WindowInFront() {
 }
 
 int Notices(const NoticeLine*& lines) { lines = gLines; return gLineCount; }
+const char* OtherMenuKey() { return gOtherKey; }
+
 const Options& MenuOptions() { return gOptions; }
 
 void ChooseLanguage(bool ja) {

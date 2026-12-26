@@ -827,6 +827,10 @@ bool MenuWindow(const ImGuiIO& io) {
     bool open = true;
     if (ImGui::Begin("Mod Menu  (Stracker's Loader)###LoneWolfMenu", &open, ImGuiWindowFlags_NoCollapse)) {
         Top();
+        char key[48];
+        KeyName(MenuOptions().key, key, sizeof key);
+        if (OtherMenuKey()[0] && _stricmp(OtherMenuKey(), key) != 0)
+            ImGui::TextColored(kOrange, T("More mods (SharpPluginLoader version): press %s", "C# 版（SharpPluginLoader）の MOD は %s で開きます"), OtherMenuKey());
         SharedMod* mods[128];
         const int count = FindMods(mods);
         bool there = false;

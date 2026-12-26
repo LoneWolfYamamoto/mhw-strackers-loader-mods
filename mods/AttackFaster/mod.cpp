@@ -1,8 +1,8 @@
 // Attack Faster with Any Weapon (AttackFaster), the version for Stracker's Loader.
 //
 // Plays the attack motions of the own hunter faster, for all 14 weapons, each with its own speed (1 to 5; at first 1.5, and 1.3 for the bow
-// and the bowguns). Charging, reloading and morphing have settings of their own and keep the game's speed unless they are changed. Moving,
-// evading, guarding, items, slinger and clutch claw are never changed.
+// and the bowguns). Reloading gets the weapon's speed too, unless that is switched off. Charging and morphing have settings of their own and keep
+// the game's speed unless they are changed. Moving, evading, guarding, items, slinger and clutch claw are never changed.
 //
 // Once per frame, just before the hunter's animation, the game multiplies its factors (the action's own speed, a skill, the slow factor of a
 // hit-stop ...), stores the product in the hunter (+0xE17C) and hands it to one small function (exe+0x1C016E0), which writes it to the
@@ -12,6 +12,11 @@
 //   - there is nothing to undo when an action ends: the next frame gets the game's own value.
 // Monsters, Palicoes and other characters use the same function. Only a call for the own hunter that carries exactly the product that was just
 // stored is changed.
+//
+// The upper body: the game runs a second action for it (a bowgun shot, for example, while the legs go on aiming or walking), on layers of the animation
+// of its own. Their speed is made right after the whole body's, from factors of their own and the one-frame factor that both share (+0xE180). By then
+// the speed of the whole body is set, so multiplying the shared factor at that point speeds up the upper body only. When the action of the whole body
+// is a sped-up one, both follow that one, and the upper body's own is not looked at.
 //
 // Which actions: the game's own names of the weapon's actions (list 3 of the hunter) are compared with the names below. What is not listed
 // plays at the game's own speed. While the mod Dual Blades Speed is installed and on, the dual blades are left to it. The uppercut of the
@@ -38,7 +43,7 @@ using std::uint64_t;
 //   attack  the weapon's speed
 //   draw    attacks that draw the weapon, and the plain jump attack with its landing: the weapon's speed, only while DrawAttacks is on
 //   charge  charging poses (ChargeSpeed). The great sword charges on a timer, so a faster pose does not make it charge faster
-//   reload  reloading (ReloadSpeed)
+//   reload  reloading: the weapon's speed, only while Reloads is on; at least ReloadSpeed
 //   morph   changing the weapon's form without an attack (MorphSpeed)
 struct WeaponActions { const char *key, *attack, *draw, *charge = "", *reload = "", *morph = ""; };
 constexpr WeaponActions kWeapons[] = {
@@ -137,7 +142,7 @@ constexpr WeaponActions kWeapons[] = {
                "SLINGER_COMBO_BACKSLASH_RIGHT",
      .draw = "WALK_ON SLOPE_DOWN_ON JUMP_ON JUMP_SP_ON CLIMB_ON CLIMB_SP_ON LANDING_JUMP_ATTACK AXE_LANDING_JUMP_ATTACK",
      .charge = "SWORD_CHARGE SWORD_BOTTLE_CHARGE",
-     .reload = "BOTTLE_RELOAD"},
+     .reload = "BOTTLE_RELOAD BOTTLE_RELOAD_FAIL"},
     {.key = "InsectGlaive",  // 10 Insect Glaive
      .attack = "ATTACK BSLASH STAB VSLASH WSLASH SSLASH USLASH FINISH STAB_S VSLASH_S WSLASH_S SSLASH_S USLASH_S FINISH_S JUMP_SLASH_S JUMP_SLASH "
                "JUMP_SLASH_LAND_SLASH JUMP_SLASH_LAND_SLASH_S JUMP_SLASH_LAND_SLASH_S2 JUMP_SLASH_LAND_SWING JUMP_DIVE_LAND_SLASH "
@@ -150,25 +155,46 @@ constexpr WeaponActions kWeapons[] = {
                "AIR_SHOOT_FROM_STICK_ATTACK EX_SLINGER_TWIN_SHOT_PRE EX_SLINGER_TWIN_SHOT",
      .draw = "JUMP_ON LANDING_JUMP_ATTACK",
      .charge = "IDLE_TO_CHARGE MOVE_TO_CHARGE CHARGE_IDLE CHARGE_WALK CHARGE_WALK_END SHOOT_KONSHIN_READY AIR_CHARGE_WP_ON AIR_CHARGE "
-               "AIR_CHARGE_FROM_STICK_ATTACK"},
+               "AIR_CHARGE_FROM_STICK_ATTACK",
+     .reload = "BOTTLE"},
     {.key = "HeavyBowgun",  // 12 Heavy Bowgun
      .attack = "SHOOT_MIDDLE SHOOT_HIGH SHOOT_RAPID_MIDDLE SHOOT_RAPID_HIGH SHOOT_DRAGON SHOOT_MORTAR SHOOT_MORTAR_MIDDLE SHOOT_MORTAR_HIGH "
                "SHOOT_MORTAR_QUICK SHOOT_MORTAR_QUICK_MIDDLE SHOOT_MORTAR_QUICK_HIGH SHOOT_SIT_AIM SHOOT_SIT_AIM_QUICK JUMP_SHOOT STRIKE",
      .draw = "JUMP_ON JUMP_SP_ON LANDING_JUMP_ATTACK",
-     .reload = "RELOAD_MIDDLE RELOAD_HIGH MORTAR_TO_IDLE_RELOAD"},
+     .reload = "RELOAD_MIDDLE RELOAD_HIGH MORTAR_TO_IDLE_RELOAD JUMP_ATTACK_RELOAD LAND_RELOADING LAND_RELOADED NORMAL_TO_SPECIAL"},
     {.key = "LightBowgun",  // 13 Light Bowgun
      .attack = "SHOOT_MIDDLE SHOOT_HIGH SHOOT_RAPID_MIDDLE SHOOT_RAPID_HIGH SHOOT_DRAGON SHOOT_MORTAR SHOOT_MORTAR_MIDDLE SHOOT_MORTAR_HIGH "
                "SHOOT_MORTAR_QUICK SHOOT_MORTAR_QUICK_MIDDLE SHOOT_MORTAR_QUICK_HIGH JUMP_SHOOT STRIKE SET_BOMB SET_BOMB_SHOOT SHOOT_GATLING_LAST",
      .draw = "JUMP_ON JUMP_SP_ON LANDING_JUMP_ATTACK",
-     .reload = "RELOAD_MIDDLE RELOAD_HIGH"},
+     .reload = "RELOAD_MIDDLE RELOAD_HIGH JUMP_ATTACK_RELOAD LAND_RELOADING LAND_RELOADED"},
 };
 constexpr int kWeaponCount = 14, kDualBlades = 2;
 static_assert(std::size(kWeapons) == kWeaponCount);
 
+// A second list per weapon holds the actions of the upper body alone, with names such as "WP_13_BUST::SHOOT". They play while the legs go on aiming or
+// walking. Only the bow and the bowguns shoot, charge and reload that way. The lists of the other weapons have nothing but sheathing, slinger, clutch
+// claw and the orders to the kinsect. Not listed, as above: those and pulling the trigger of an empty gun (EMPTY). The light bowgun's actions for switching to
+// and from special ammo have no motion, so there is nothing to speed up.
+constexpr int kFirstUpper = 11;
+constexpr WeaponActions kUpper[] = {
+    {.key = "Bow", .attack = "SHOOT CHARGE_STEP_MAX_SHOOT", .draw = "", .charge = "CHARGE QUICK_CHARGE NO_MOTION_CHARGE TEMP_CHARGE TEMP_CHARGE_CONTINUE",
+     .reload = "BOTTLE_SET BOTTLE_RELEASE"},
+    {.key = "HeavyBowgun",
+     .attack = "SHOOT SHOOT_MIDDLE SHOOT_RELOAD SHOOT_RAPID SHOOT_RAPID_MIDDLE SHOOT_FLAME SHOOT_FLAME_END SHOOT_GATLING SHOOT_GATLING_END "
+               "SHOOT_GATLING_NO_SHOOT_END",
+     .draw = "", .reload = "RELOAD RELOAD_MIDDLE SPECIAL_TO_NORMAL"},
+    {.key = "LightBowgun",
+     .attack = "SHOOT SHOOT_MIDDLE SHOOT_RELOAD SHOOT_RAPID SHOOT_RAPID_MIDDLE SHOOT_FLAME SHOOT_FLAME_END DETONATE_BOMB SHOOT_GATLING "
+               "SHOOT_GATLING_MIDDLE",
+     .draw = "", .reload = "RELOAD RELOAD_MIDDLE"},
+};
+static_assert(kFirstUpper + std::size(kUpper) == kWeaponCount);
+constexpr WeaponActions kNoActions = {.key = "", .attack = "", .draw = ""};
+const WeaponActions& ActionsOf(int weapon, bool upper) { return !upper ? kWeapons[weapon] : weapon >= kFirstUpper ? kUpper[weapon - kFirstUpper] : kNoActions; }
+
 enum Group : std::uint8_t { kOther, kAttack, kDraw, kCharge, kReload, kMorph, kGroupCount };
 
-Group GroupOf(int weapon, const char* name) {
-    const WeaponActions& w = kWeapons[weapon];
+Group GroupOf(const WeaponActions& w, const char* name) {
     const char* const lists[] = {w.attack, w.draw, w.charge, w.reload, w.morph};
     const std::size_t length = std::strlen(name);
     for (int i = 0; i < static_cast<int>(std::size(lists)); ++i)
@@ -199,9 +225,15 @@ Setting gSettings[] = {
           "Sets all of them at once. x1 is the game's own speed.", "まとめて変えます。1 倍はゲームのままの速さです。"),
     {.section = "Settings", .key = "DrawAttacks", .value = 1, .en = "Draw and jump attacks", .ja = "抜刀とジャンプの攻撃も",
      .helpEn = "Attacks that draw the weapon and plain jump attacks get faster too.", .helpJa = "武器を抜く攻撃と、ふつうのジャンプ攻撃も速くします。"},
+    {.section = "Settings", .key = "Reloads", .value = 1, .en = "Reloading", .ja = "リロードも",
+     .helpEn = "Reloading gets the weapon's speed too: the bowguns, the bow's coatings, the Gunlance, and the phials of the Switch Axe and the Charge Blade. "
+               "When off, the minimum reload speed under Advanced counts.",
+     .helpJa = "リロードも武器の速さにします。ボウガン、弓のビン、ガンランス、スラッシュアックスとチャージアックスのビンに効きます。"
+               "オフにすると、「くわしい設定」の最低の速さになります。"},
     SPEED("Settings", "ChargeSpeed", kAdvanced, 1, "Charging", "溜め",
           "Holding a charge, with every weapon that has one.", "溜めの構えの速さです。溜めのある武器すべてに効きます。"),
-    SPEED("Settings", "ReloadSpeed", kAdvanced, 1, "Reloading", "リロード", "", ""),
+    SPEED("Settings", "ReloadSpeed", kAdvanced, 1, "Minimum reload speed", "リロードの最低の速さ",
+          "Reloading is never slower than this. It counts when the weapon's speed is lower, or when Reloading above is off.", "武器の速さがこれより遅いときや、「リロードも」がオフのときの速さです。"),
     SPEED("Settings", "MorphSpeed", kAdvanced, 1, "Morphing", "変形",
           "The Switch Axe changing form without an attack.", "スラッシュアックスの、攻撃をともなわない変形です。"),
     {.section = "Weapons", .key = "Each", .kind = Kind::Heading, .flags = kFold, .en = "Each weapon", .ja = "武器ごとの速さ"},
@@ -221,11 +253,12 @@ Setting gSettings[] = {
     WEAPON("Bow", 1.3, "Bow", "弓"),
     {.section = "Actions", .key = "ActionSpeeds", .kind = Kind::Text, .flags = kIniOnly, .en = "Single actions", .ja = "技ごとの速さ",
      .helpEn = "The speed of single actions (1 to 5), for example LongSword:FINISH_ATTACK=1, SwordAndShield:70=2. It comes before everything "
-               "above. With WriteLog=1 the log shows the name and number of every action.",
+               "above. With WriteLog=1 the log shows the name and number of every action. A number means an action of the whole body: for one that the "
+               "log calls \"upper body\", write the name.",
      .text = gSinglesText, .textSize = sizeof gSinglesText},
 };
 enum {
-    kEnabled, kState, kMelee, kRanged, kDrawAttacks, kChargeSpeed, kReloadSpeed, kMorphSpeed, kEach, kFirstWeapon,
+    kEnabled, kState, kMelee, kRanged, kDrawAttacks, kReloads, kChargeSpeed, kReloadSpeed, kMorphSpeed, kEach, kFirstWeapon,
     kActionSpeeds = kFirstWeapon + kWeaponCount, kSettingCount
 };
 static_assert(std::size(gSettings) == kSettingCount);
@@ -366,9 +399,21 @@ constexpr uint64_t kActionList = addr::Hunter::kActions + addr::Actions::kLists 
 constexpr uint64_t kParam = 0xE470, kParamUpper = 0x1EC, kUpperFactor = 0xE190;                 // factors of the layers for parts of the body
 constexpr uint64_t kSlots[] = {0x11C, 0x2CC, 0x47C, 0x62C}, kBlendSize = 0x90, kBlendSpeed = 0x1A4;
 constexpr int kWeaponSet = 3, kFewest = 66, kMost = 400;                    // the game's own lists have 110 to 180 actions
+// the same list, number of entries and running action for the upper body: a second controller behind the first one
+constexpr uint64_t kUpperBody = 0x6B0;
+constexpr int kFewestUpper = 8, kMostUpper = 64;                            // the game's own lists have 8 to 22
+static_assert(kActionList + kUpperBody == 0x6910);
+
+// The shots of the upper body that wait by a clock in seconds instead of a motion: the shots of one burst of rapid fire, and wyvernheart. The object of
+// the action: its method table in the exe, its step and the time that is left.
+constexpr uint64_t kBurstClass = 0x33B0FA8, kStreamClass = 0x33B13E0, kBurstClassSize = 0x70, kBurstClasses = 5;      // five in a row, the same code
+struct Clock { uint64_t step; int waiting; uint64_t left; };
+constexpr Clock kBurst = {0xC8, 3, 0xD8}, kStream = {0x30, 2, 0x98};
+constexpr uint64_t kActionDelta = 0x0C;                                     // the time of one frame
 
 struct Names {                           // the actions of the weapon in hand, as read once
     int weapon = -1, count = 0;          // weapon -1 = not known
+    bool upper = false;                  // the list of the upper body
     uint64_t list = 0, actions[kMost] = {};
     char name[kMost][kLongestName] = {};                 // "" = no usable name
     Group group[kMost] = {};
@@ -378,9 +423,11 @@ struct Table { bool on = false; uint64_t list = 0; int count = 0; float speed[kM
 // what one action did (only while the log is on)
 struct Played {
     int set = -1, id = -1, weapon = -1, frames = 0, slow = 0, anew = 0, held = 0, moving = 0;        // anew: see Follow
+    bool upper = false;                  // an action of the upper body
     char name[kLongestName] = "";
     float multiplier = 1, gameLeast = 0, gameMost = 0, writtenLeast = 0, writtenMost = 0;
     double seconds = 0, motion = 0, speedSeconds = 0;    // how far the motion went, and written speed x seconds
+    double clock = 0;                    // seconds taken off a wait between shots
 };
 
 // ---------- the hook. The game runs the hunter's update on threads of its own ----------
@@ -396,11 +443,18 @@ struct Turn {
     Turn(const Turn&) = delete;
     Turn& operator=(const Turn&) = delete;
 };
-Table gTable;
-Names gNames;                            // written by the game thread only
-struct Last { uint64_t unit = 0; float multiplier = 1, game = 0, written = 0, upperGame = 0, upperWritten = 0; } gLast;
-long long gCalls, gMultiplied, gOthers;  // speeds the game set for the hunter, those that were changed, calls with another value
-Played gNow, gDone[64];
+Table gTable, gUpperTable;               // the second one is only on while the first one is
+Names gNames, gUpperNames{.upper = true};               // written by the game thread only
+struct Last { uint64_t unit = 0; float multiplier = 1, game = 0, stored = 0, written = 0, upperGame = 0, upperWritten = 0; } gLast;
+long long gCalls, gMultiplied, gUpperMultiplied, gOthers;        // speeds the game set for the hunter, those that were changed (the whole body, only the
+                                                                 // upper body), calls with another value
+struct Follower {                        // one for the whole body, one for the upper body
+    Played now;
+    double lastTime = 0;
+    float lastFrame = 0, lastWritten = 0;
+    bool lastKnown = false;
+} gBody, gUpperBody;
+Played gDone[64];
 int gDoneCount, gLost;
 
 using SetSpeed = void (*)(uint64_t unit, float speed);
@@ -409,106 +463,147 @@ std::atomic<bool> gHeldKnown{false};     // MotionSpeedLocked can answer
 
 uint32_t Bits(float v) { return std::bit_cast<uint32_t>(v); }
 
-float MultiplierOf(uint64_t unit, const Action& a) {
-    if (!gTable.on || a.set != kWeaponSet || a.id < 0 || a.id >= gTable.count) return 1;
-    const float m = gTable.speed[a.id];
+float MultiplierOf(const Table& t, uint64_t listAt, const Action& a) {
+    if (!t.on || a.set != kWeaponSet || a.id < 0 || a.id >= t.count) return 1;
+    const float m = t.speed[a.id];
     uint64_t list;
     if (m == 1) return 1;
     const ULONGLONG beat = gBeat.load(std::memory_order_acquire);           // before the clock: a tick may come in between
     if (GetTickCount64() - beat > kStopped) return 1;
-    return Read(unit + kActionList, list) && list == gTable.list ? m : 1;   // the table is only right for the list it was made from
+    return Read(listAt, list) && list == t.list ? m : 1;   // the table is only right for the list it was made from
 }
 
-void PushNow() {
-    if (!gNow.frames) return;
-    if (gDoneCount == static_cast<int>(std::size(gDone))) ++gLost;
-    else gDone[gDoneCount++] = gNow;
+void Push(Played& now) {
+    if (now.frames && gDoneCount == static_cast<int>(std::size(gDone))) ++gLost;
+    else if (now.frames) gDone[gDoneCount++] = now;
+    now.frames = 0;
 }
 
 // For the log: one entry per action, and what the animation did with the speed of the frame before.
 //   anew = something wrote another speed since the frame before, mostly the game itself (when the motion changes, for example)
 //   held = another mod of this author holds the speed. It does so later in the frame and the game writes its own again, so "anew" does not see it
-void Follow(uint64_t unit, const Action& a, float m, float game, float written) {
-    static double lastTime;
-    static float lastFrame, lastWritten;
-    static bool lastKnown;
-    const double now = Seconds(), step = lastTime > 0 ? now - lastTime : 0;
-    lastTime = now;
+void Follow(Follower& f, const Names& names, uint64_t unit, const Action& a, float m, float game, float written) {
+    Played& p = f.now;
+    const double now = Seconds(), step = f.lastTime > 0 ? now - f.lastTime : 0;
+    f.lastTime = now;
     const bool gap = step <= 0 || step > 0.25;           // loading, a cutscene, or the log was just switched on
-    if (gap || !gNow.frames || gNow.set != a.set || gNow.id != a.id || gNow.multiplier != m || gNow.weapon != gNames.weapon) {
-        PushNow();
-        gNow = {.set = a.set, .id = a.id, .weapon = gNames.weapon, .multiplier = m, .gameLeast = game, .gameMost = game, .writtenLeast = written,
-                .writtenMost = written};
-        if (a.set == kWeaponSet && a.id >= 0 && a.id < gNames.count) std::memcpy(gNow.name, gNames.name[a.id], sizeof gNow.name);
+    if (gap || !p.frames || p.set != a.set || p.id != a.id || p.multiplier != m || p.weapon != names.weapon) {
+        Push(p);
+        p = {.set = a.set, .id = a.id, .weapon = names.weapon, .upper = names.upper, .multiplier = m, .gameLeast = game, .gameMost = game,
+             .writtenLeast = written, .writtenMost = written};
+        if (a.set == kWeaponSet && a.id >= 0 && a.id < names.count) std::memcpy(p.name, names.name[a.id], sizeof p.name);
     } else {
-        gNow.seconds += step;
+        p.seconds += step;
     }
-    ++gNow.frames;
-    gNow.gameLeast = std::min(gNow.gameLeast, game);
-    gNow.gameMost = std::max(gNow.gameMost, game);
-    gNow.writtenLeast = std::min(gNow.writtenLeast, written);
-    gNow.writtenMost = std::max(gNow.writtenMost, written);
-    if (game < 0.5f) ++gNow.slow;
-    if (float speed; gHeldKnown.load(std::memory_order_acquire) && MotionSpeedLocked(unit, speed)) ++gNow.held;
+    ++p.frames;
+    p.gameLeast = std::min(p.gameLeast, game);
+    p.gameMost = std::max(p.gameMost, game);
+    p.writtenLeast = std::min(p.writtenLeast, written);
+    p.writtenMost = std::max(p.writtenMost, written);
+    if (game < 0.5f) ++p.slow;
+    if (float speed; !names.upper && gHeldKnown.load(std::memory_order_acquire) && MotionSpeedLocked(unit, speed)) ++p.held;
 
-    const uint64_t layer = Ptr(unit + addr::Hunter::kAnimLayer);
+    // the speed of the upper body is read from its first layer
+    const uint64_t layers = Ptr(unit + addr::Hunter::kAnimLayer), layer = layers ? layers + (names.upper ? addr::AnimLayer::kLayerSize : 0) : 0;
     float frame = 0, used = 0;
     const bool known = layer && Read(layer + addr::AnimLayer::kFrame, frame) && Read(layer + addr::AnimLayer::kSpeed, used) && std::isfinite(frame);
-    if (!gap && lastKnown && known) {
-        if (used != lastWritten) ++gNow.anew;
-        else if (gNow.frames > 1 && frame > lastFrame) { // within one action and one motion
-            gNow.motion += frame - lastFrame;
-            gNow.speedSeconds += lastWritten * step;
-            ++gNow.moving;
+    if (!gap && f.lastKnown && known) {
+        if (used != f.lastWritten) ++p.anew;
+        else if (p.frames > 1 && frame > f.lastFrame) {  // within one action and one motion
+            p.motion += frame - f.lastFrame;
+            p.speedSeconds += f.lastWritten * step;
+            ++p.moving;
         }
     }
-    lastFrame = frame;
-    lastKnown = known;
-    lastWritten = written;
+    f.lastFrame = frame;
+    f.lastKnown = known;
+    f.lastWritten = written;
 }
 
-void Finish(uint64_t unit, float game, float written, float m) {
-    float upperGame = 0, upperWritten = 0, factor, upper, slow, own;
-    if (m != 1 && Read(unit + addr::Hunter::kSpeedFactor, factor)) {
-        // The game's own copy of the product: the moving parts of the weapon take their speed from it. And the game now sets the layers for
-        // parts of the body from the factor and then puts it back to 1, in every frame: multiplying it keeps them in step with the body.
-        const float faster = factor * m;
-        Write(unit + addr::Hunter::kSpeedProduct, written);
-        Write(unit + addr::Hunter::kSpeedFactor, faster);
+// Between the shots of a burst, and between those of wyvernheart, the action counts a time down in seconds. It takes one frame off by itself; here it
+// loses the rest, so that the wait keeps in step with the motion. The number of shots and what each costs stay as they are. Runs in the hunter's own
+// update, like the action itself. Gives the seconds that were taken off.
+float ShortenWait(uint64_t unit, int id, float m) {
+    uint64_t list, action, kind;
+    int step;
+    float left, frame;
+    if (!Read(unit + kActionList + kUpperBody, list) || !Read(list + static_cast<uint64_t>(id) * 8, action) || !Read(action, kind)) return 0;
+    kind -= Exe();
+    const uint64_t burst = kind - kBurstClass;
+    const bool isBurst = kind >= kBurstClass && burst < kBurstClasses * kBurstClassSize && burst % kBurstClassSize == 0;
+    if (!isBurst && kind != kStreamClass) return 0;
+    const Clock& c = isBurst ? kBurst : kStream;
+    if (!Read(action + c.step, step) || step != c.waiting || !Read(action + c.left, left) || !(left > 0) || !Read(action + kActionDelta, frame) ||
+        !(frame > 0 && frame < 0.25f)) return 0;
+    const float off = frame * (m - 1);
+    return Write(action + c.left, left - off) ? off : 0;
+}
+
+// m: of the whole body. upper: what the upper body gets, the same or, with m = 1, that of its own action
+void Finish(uint64_t unit, float game, float written, float m, float upper, const Action& upperAction) {
+    const bool log = gDetail.load(std::memory_order_relaxed);
+    float upperGame = 0, upperWritten = 0, factor, own, slow, parameter;
+    if ((upper != 1 || log) && Read(unit + addr::Hunter::kSpeedFactor, factor)) {
+        // The game's own copy of the product: the moving parts of the weapon take their speed from it, and nothing else does. And the game now sets the
+        // layers for parts of the body from the factor and then puts it back to 1, in every frame: multiplying it keeps them in step with the body.
+        const float faster = factor * upper;
+        if (upper != 1) {
+            Write(unit + addr::Hunter::kSpeedProduct, game * upper);
+            Write(unit + addr::Hunter::kSpeedFactor, faster);
+        }
         const uint64_t param = Ptr(unit + kParam);
-        if (Read(unit + kUpperFactor, upper) && Read(unit + addr::Hunter::kHitStop, slow) && param && Read(param + kParamUpper, own)) {
-            upperGame = upper * factor * own * slow;
-            upperWritten = upper * faster * own * slow;
+        if (Read(unit + kUpperFactor, own) && Read(unit + addr::Hunter::kHitStop, slow) && param && Read(param + kParamUpper, parameter)) {
+            upperGame = own * factor * parameter * slow;
+            upperWritten = own * faster * parameter * slow;
         }
     }
+    const float off = m == 1 && upper != 1 ? ShortenWait(unit, upperAction.id, upper) : 0;
     Turn turn;
+    if (log) {
+        // The upper body has nothing to do most of the time (set 1, action 0): that is not written
+        if (upperAction.id < 0 || (upperAction.set == 1 && upperAction.id == 0)) {
+            Push(gUpperBody.now);
+            gUpperBody.lastKnown = false;
+        } else {
+            Follow(gUpperBody, gUpperNames, unit, upperAction, upper, upperGame, upperWritten);
+            gUpperBody.now.clock += static_cast<double>(off);
+        }
+    }
     ++gCalls;
     if (m != 1) ++gMultiplied;
-    gLast = {unit, m, game, written, upperGame, upperWritten};
+    else if (upper != 1) ++gUpperMultiplied;
+    gLast = {unit, upper, game, game * upper, written, upperGame, upperWritten};
 }
 
 void OnSetSpeed(uint64_t unit, float speed) {
-    float written = speed, m = 1, stored;
+    float written = speed, m = 1, upper = 1, stored;
     bool hunter = false;
+    Action upperAction;
     if (unit && gReady.load(std::memory_order_acquire) && unit == gPlayer.load(std::memory_order_relaxed)) {
         hunter = Read(unit + addr::Hunter::kSpeedProduct, stored) && Bits(stored) == Bits(speed);
         Action a;
-        if (hunter) CurrentAction(unit, a);
+        if (hunter) {
+            CurrentAction(unit, a);
+            int now[2];
+            if (Read(unit + addr::Hunter::kActions + kUpperBody + addr::Actions::kCurrent, now)) upperAction = {now[0], now[1]};
+        }
         Turn turn;
         if (hunter) {
-            m = MultiplierOf(unit, a);
+            m = MultiplierOf(gTable, unit + kActionList, a);
             if (m != 1) written = speed * m;
             if (!std::isfinite(written)) {
                 written = speed;
                 m = 1;
             }
-            if (gDetail.load(std::memory_order_relaxed)) Follow(unit, a, m, speed, written);
+            if (gDetail.load(std::memory_order_relaxed)) Follow(gBody, gNames, unit, a, m, speed, written);
+            // never both: the multiplier of the whole body already reaches the layers of the upper body
+            upper = m != 1 ? m : MultiplierOf(gUpperTable, unit + kActionList + kUpperBody, upperAction);
         } else {
             ++gOthers;
         }
     }
     gSetSpeed(unit, written);
-    if (hunter) Finish(unit, speed, written, m);
+    if (hunter) Finish(unit, speed, written, m, upper, upperAction);
 }
 
 // ---------- a speed that was left behind (once per tick) ----------
@@ -545,9 +640,10 @@ bool RestoreLeftOver() {
         gLast.multiplier = 1;
         l = gLast;
     }
-    if (!l.unit || l.unit != gPlayer.load(std::memory_order_relaxed) || l.written == l.game) return false;
+    if (!l.unit || l.unit != gPlayer.load(std::memory_order_relaxed)) return false;
     const uint64_t layer = Ptr(l.unit + addr::Hunter::kAnimLayer), blend = Ptr(l.unit + addr::Hunter::kBlend);
-    int n = PutBack(l.unit + addr::Hunter::kSpeedProduct, l.written, l.game) + PutBackLayer(layer, blend, 0, l.written, l.game);
+    int n = l.stored != l.game ? PutBack(l.unit + addr::Hunter::kSpeedProduct, l.stored, l.game) : 0;
+    if (l.written != l.game) n += PutBackLayer(layer, blend, 0, l.written, l.game);
     if (l.upperWritten != l.upperGame)
         for (uint64_t i = 1; i <= 4; ++i) n += PutBackLayer(layer, blend, i, l.upperWritten, l.upperGame);
     if (!n) return false;
@@ -556,7 +652,7 @@ bool RestoreLeftOver() {
 }
 
 // ---------- the log ----------
-struct Sum { long long actions, frames, slow, anew, held; double motion, speedSeconds; } gSums[2];    // at the game's own speed; sped up
+struct Sum { long long actions, frames, slow, anew, held; double motion, speedSeconds; } gSums[4];    // at the game's own speed, sped up; the same for the upper body
 
 void WriteActions() {
     static Played done[std::size(gDone)];
@@ -570,7 +666,7 @@ void WriteActions() {
     for (int i = 0; i < count; ++i) {
         const Played& p = done[i];
         const bool faster = p.multiplier != 1;
-        Sum& s = gSums[faster];
+        Sum& s = gSums[faster + 2 * p.upper];
         ++s.actions;
         s.frames += p.frames;
         s.slow += p.slow;
@@ -578,40 +674,42 @@ void WriteActions() {
         s.held += p.held;
         s.motion += p.motion;
         s.speedSeconds += p.speedSeconds;
-        char name[kLongestName + 24] = "", slow[48] = "", held[64] = "", anew[80] = "", motion[80] = "";
+        char name[kLongestName + 24] = "", slow[48] = "", held[64] = "", anew[80] = "", motion[80] = "", clock[64] = "";
         if (p.set == kWeaponSet && p.weapon >= 0) std::snprintf(name, sizeof name, " %s:%s", kWeapons[p.weapon].key, *p.name ? p.name : "?");
         if (p.slow) std::snprintf(slow, sizeof slow, ", slow frames (hit-stop) %d", p.slow);
         if (p.held) std::snprintf(held, sizeof held, ", another mod held the speed on %d frames", p.held);
         if (p.anew) std::snprintf(anew, sizeof anew, ", the game or another mod set the speed anew on %d frames", p.anew);
         if (p.moving && p.speedSeconds > 0)
             std::snprintf(motion, sizeof motion, ", motion %.4g frames, %.3g per second at speed 1", p.motion, p.motion / p.speedSeconds);
-        Detail("%s %d:%d%s x%.3g, %d frames in %.2f s, the game's speed %.3g..%.3g, written %.3g..%.3g%s%s%s%s", faster ? "FASTER" : "normal",
-               p.set, p.id, name, p.multiplier, p.frames, p.seconds, p.gameLeast, p.gameMost, p.writtenLeast, p.writtenMost, slow, held, anew,
-               motion);
+        if (p.clock > 0) std::snprintf(clock, sizeof clock, ", waits between shots shorter by %.2f s", p.clock);
+        Detail("%s %s%d:%d%s x%.3g, %d frames in %.2f s, the game's speed %.3g..%.3g, written %.3g..%.3g%s%s%s%s%s%s", faster ? "FASTER" : "normal",
+               p.upper ? "upper body " : "", p.set, p.id, name, p.multiplier, p.frames, p.seconds, p.gameLeast, p.gameMost, p.writtenLeast, p.writtenMost,
+               slow, held, anew, motion, clock, p.upper && name[0] ? " (in ActionSpeeds: by name only)" : "");
     }
 }
 
 void Summary(const char* why) {
     if (!gDetail.load(std::memory_order_relaxed)) return;
     WriteActions();
-    long long calls, multiplied, others;
+    long long calls, multiplied, upper, others;
     int lost;
     {
         Turn turn;
         calls = gCalls;
         multiplied = gMultiplied;
+        upper = gUpperMultiplied;
         others = gOthers;
         lost = gLost;
     }
-    Detail("SUMMARY (%s), since the start: the game set the hunter's speed %lld times, %lld of them multiplied; calls with another value %lld; "
-           "left-over speeds put back %d; actions missing in this log %d", why, calls, multiplied, others, gRestores, lost);
-    for (int k = 1; k >= 0; --k) {
+    Detail("SUMMARY (%s), since the start: the game set the hunter's speed %lld times, %lld of them multiplied, %lld for the upper body only; calls with another value %lld; "
+           "left-over speeds put back %d; actions missing in this log %d", why, calls, multiplied, upper, others, gRestores, lost);
+    for (const int k : {1, 0, 3, 2}) {
         const Sum& s = gSums[k];
-        Detail("  %s actions %lld, frames %lld, slow frames (hit-stop) %lld, speed held by another mod %lld, set anew by the game or another mod "
-               "%lld, motion frames per second at speed 1: %.1f", k ? "sped-up" : "normal ", s.actions, s.frames, s.slow, s.held, s.anew,
+        Detail("  %s actions%s %lld, frames %lld, slow frames (hit-stop) %lld, speed held by another mod %lld, set anew by the game or another mod "
+               "%lld, motion frames per second at speed 1: %.1f", k % 2 ? "sped-up" : "normal ", k > 1 ? " of the upper body" : "", s.actions, s.frames, s.slow, s.held, s.anew,
                s.speedSeconds > 0 ? s.motion / s.speedSeconds : 0.0);
     }
-    Detail("  (when the two last numbers are about the same, the sped-up motions really ran at the written speed)");
+    Detail("  (when the last numbers are about the same, the sped-up motions really ran at the written speed)");
 }
 
 // ---------- the actions of the weapon in hand ----------
@@ -619,36 +717,40 @@ enum class Now { Waiting, Disabled, DualBladesLeft, On };
 constexpr const char* kNowNames[] = {"waiting", "switched off", "dual blades left to the other mod", "on"};
 Now gNowState = Now::Waiting;
 bool gTableStale = true;                 // build the table anew
-double gReadAgainAt;
+double gReadAgainAt, gReadUpperAgainAt;
 
 void DropTable() {
     Turn turn;
-    gTable.on = false;
+    gTable.on = gUpperTable.on = false;
 }
 
 void Forget() {
     {
         Turn turn;
-        gNames.weapon = -1;
-        gNames.count = 0;
+        gNames.weapon = gUpperNames.weapon = -1;
+        gNames.count = gUpperNames.count = 0;
     }
     gTableStale = true;
-    gReadAgainAt = 0;
+    gReadAgainAt = gReadUpperAgainAt = 0;
 }
 
-// Splits "WP_nn::NAME".
-bool Split(const char* full, int& weapon, const char*& name) {
+// Splits "WP_nn::NAME", or for the upper body "WP_nn_BUST::NAME".
+bool Split(const char* full, bool upper, int& weapon, const char*& name) {
     const auto digit = [](char c) { return c >= '0' && c <= '9'; };
-    if (std::strncmp(full, "WP_", 3) != 0 || !digit(full[3]) || !digit(full[4]) || full[5] != ':' || full[6] != ':' || !full[7]) return false;
+    const char* const middle = upper ? "_BUST::" : "::";
+    const std::size_t length = std::strlen(middle);
+    if (std::strncmp(full, "WP_", 3) != 0 || !digit(full[3]) || !digit(full[4]) || std::strncmp(full + 5, middle, length) != 0 || !full[5 + length])
+        return false;
     weapon = (full[3] - '0') * 10 + full[4] - '0';
-    name = full + 7;
+    name = full + 5 + length;
     return true;
 }
 
 // The names of all actions in the list. Every name must belong to the same weapon; otherwise nothing is used: the list is being changed, or it
 // is not what this mod knows.
-bool ReadNames(uint64_t list, const uint64_t* actions, int count, char (&why)[200]) {
+bool ReadNames(uint64_t list, const uint64_t* actions, int count, bool upper, char (&why)[200]) {
     static Names n;
+    n.upper = upper;
     n.list = list;
     n.count = count;
     n.weapon = -1;
@@ -663,7 +765,7 @@ bool ReadNames(uint64_t list, const uint64_t* actions, int count, char (&why)[20
             std::strlen(full) >= kLongestName) continue;
         int weapon;
         const char* name;
-        if (!Split(full, weapon, name)) {
+        if (!Split(full, upper, weapon, name)) {
             std::snprintf(why, sizeof why, "action %d has the unknown name '%s'", i, full);
             return false;
         }
@@ -680,25 +782,29 @@ bool ReadNames(uint64_t list, const uint64_t* actions, int count, char (&why)[20
         else std::snprintf(why, sizeof why, "weapon %d is not known", n.weapon);
         return false;
     }
-    if (known < kFewest) {
+    if (known < (upper ? kFewestUpper : kFewest)) {
         std::snprintf(why, sizeof why, "only %d of %d actions have a name", known, count);
         return false;
     }
-    for (int i = 0; i < count; ++i) if (n.name[i][0]) n.group[i] = GroupOf(n.weapon, n.name[i]);
+    for (int i = 0; i < count; ++i) if (n.name[i][0]) n.group[i] = GroupOf(ActionsOf(n.weapon, upper), n.name[i]);
+    if (upper && n.weapon != gNames.weapon) {
+        std::snprintf(why, sizeof why, "it belongs to weapon %d, the other list to weapon %d", n.weapon, gNames.weapon);
+        return false;
+    }
     Turn turn;
-    gNames = n;
+    (upper ? gUpperNames : gNames) = n;
     return true;
 }
 
 // For the log: names in the lists above that the game does not have.
-void TellMissing() {
-    const WeaponActions& w = kWeapons[gNames.weapon];
+void TellMissing(const Names& names) {
+    const WeaponActions& w = ActionsOf(names.weapon, names.upper);
     for (const char* p : {w.attack, w.draw, w.charge, w.reload, w.morph})
         while (*p) {
             const std::size_t word = std::strcspn(p, " ");
             bool there = false;
-            for (int i = 0; i < gNames.count && !there; ++i) there = std::strlen(gNames.name[i]) == word && !std::memcmp(gNames.name[i], p, word);
-            if (!there) Detail("%s: %.*s is not in the game's list, so it is not sped up", w.key, static_cast<int>(word), p);
+            for (int i = 0; i < names.count && !there; ++i) there = std::strlen(names.name[i]) == word && !std::memcmp(names.name[i], p, word);
+            if (!there) Detail("%s%s: %.*s is not in the game's list, so it is not sped up", w.key, names.upper ? ", upper body" : "", static_cast<int>(word), p);
             p += word + (p[word] == ' ');
         }
 }
@@ -723,9 +829,9 @@ void CheckActionList(uint64_t player, bool weaponChanged, double now) {
     if (!ok || now < gReadAgainAt) return;
     gReadAgainAt = now + 0.5;
     char why[200] = "";
-    if (ReadNames(list, actions, count, why)) {
+    if (ReadNames(list, actions, count, false, why)) {
         lastWhy[0] = 0;
-        if (gDetail.load(std::memory_order_relaxed)) TellMissing();
+        if (gDetail.load(std::memory_order_relaxed)) TellMissing(gNames);
         return;
     }
     if (!std::strcmp(why, lastWhy)) return;
@@ -733,38 +839,80 @@ void CheckActionList(uint64_t player, bool weaponChanged, double now) {
     if (++told <= 10) Log("the weapon's action list is not as expected, so nothing is sped up: %s", why);
 }
 
-void BuildTable() {
+// The same for the actions of the upper body. They are only used together with the list above, and only when both belong to the same weapon. When
+// something is wrong here, the actions of the whole body stay sped up.
+void CheckUpperList(uint64_t player, double now) {
+    static uint64_t actions[kMostUpper];
+    static char lastWhy[200];
+    static int told;
+    if (gNames.weapon < 0) return;
+    constexpr uint64_t kList = kActionList + kUpperBody;
+    uint64_t list;
+    int count;
+    const bool ok = Read(player + kList, list) && Plausible(list) && Read(player + kList + addr::Actions::kListCount, count) && count >= kFewestUpper &&
+                    count <= kMostUpper && Read(list, actions, static_cast<std::size_t>(count) * 8);
+    if (ok && gUpperNames.weapon >= 0 && gUpperNames.list == list && gUpperNames.count == count &&
+        std::equal(actions, actions + count, gUpperNames.actions)) return;
+    if (gUpperNames.weapon >= 0) {
+        Turn turn;
+        gUpperTable.on = false;
+        gUpperNames.weapon = -1;
+        gUpperNames.count = 0;
+        gTableStale = true;
+        gReadUpperAgainAt = 0;
+    }
+    if (!ok || now < gReadUpperAgainAt) return;
+    gReadUpperAgainAt = now + 0.5;
+    char why[200] = "";
+    if (ReadNames(list, actions, count, true, why)) {
+        lastWhy[0] = 0;
+        gTableStale = true;
+        if (gDetail.load(std::memory_order_relaxed)) TellMissing(gUpperNames);
+        return;
+    }
+    if (!std::strcmp(why, lastWhy)) return;
+    std::memcpy(lastWhy, why, sizeof why);
+    if (++told <= 10)
+        Log("the list of the upper body's actions is not as expected, so shots while aiming or walking are not sped up: %s", why);
+}
+
+int NumberOf(const Names& names, const char* name) {     // -1 = the list does not have it
+    for (int i = 0; i < names.count; ++i) if (!std::strcmp(names.name[i], name)) return i;
+    return -1;
+}
+
+// other: the weapon's other list. A name in ActionSpeeds counts for both lists, a number only for the whole body.
+void BuildTable(const Names& names, const Names& other, Table& to) {
     static Table t;
-    const int weapon = gNames.weapon;
+    const int weapon = names.weapon;
     const bool draw = gSettings[kDrawAttacks].On();
-    const float speed = RowOf(weapon).F();
-    const float speeds[kGroupCount] = {1, speed, draw ? speed : 1, gSettings[kChargeSpeed].F(), gSettings[kReloadSpeed].F(),
+    const float speed = RowOf(weapon).F(), least = gSettings[kReloadSpeed].F();
+    const float speeds[kGroupCount] = {1, speed, draw ? speed : 1, gSettings[kChargeSpeed].F(), gSettings[kReloads].On() ? std::max(speed, least) : least,
                                        gSettings[kMorphSpeed].F()};
     int found[kGroupCount] = {}, singles = 0;
     t.on = true;
-    t.list = gNames.list;
-    t.count = gNames.count;
+    t.list = names.list;
+    t.count = names.count;
     for (int i = 0; i < t.count; ++i) {
-        t.speed[i] = speeds[gNames.group[i]];
-        ++found[gNames.group[i]];
+        t.speed[i] = speeds[names.group[i]];
+        ++found[names.group[i]];
     }
     for (int k = 0; k < gSingleCount; ++k) {
         const Single& e = gSingles[k];
-        if (e.weapon != weapon) continue;
-        int at = e.id;
-        for (int i = 0; i < t.count && at < 0; ++i) if (!std::strcmp(gNames.name[i], e.name)) at = i;
+        if (e.weapon != weapon || (names.upper && e.id >= 0)) continue;
+        const int at = e.id >= 0 ? e.id : NumberOf(names, e.name);
         if (at < 0 || at >= t.count) {
-            Detail("ActionSpeeds: %s has no action %s", kWeapons[weapon].key, e.name);
+            if (!names.upper && (e.id >= 0 || NumberOf(other, e.name) < 0)) Detail("ActionSpeeds: %s has no action %s", kWeapons[weapon].key, e.name);
             continue;
         }
         t.speed[at] = e.speed;
         ++singles;
     }
-    Detail("%s: %d actions; attack %d at x%.3g, draw %d %s, charge %d at x%.3g, reload %d at x%.3g, morph %d at x%.3g, single %d",
-           kWeapons[weapon].key, t.count, found[kAttack], speed, found[kDraw], draw ? "too" : "off", found[kCharge], speeds[kCharge],
-           found[kReload], speeds[kReload], found[kMorph], speeds[kMorph], singles);
+    Detail("%s%s: %d actions; attack %d at x%.3g, draw %d %s, charge %d at x%.3g, reload %d at x%.3g, morph %d at x%.3g, single %d",
+           kWeapons[weapon].key, names.upper ? ", upper body" : "", t.count, found[kAttack], speed, found[kDraw], draw ? "too" : "off", found[kCharge],
+           speeds[kCharge], found[kReload], speeds[kReload], found[kMorph], speeds[kMorph], singles);
     Turn turn;
-    gTable = t;
+    to = t;
 }
 
 // ---------- the game's thread ----------
@@ -790,6 +938,7 @@ void Step(uint64_t player, bool weaponChanged) {
         return;
     }
     CheckActionList(player, weaponChanged, now);
+    CheckUpperList(player, now);
     if (now >= otherModAt) {
         otherModAt = now + 1;
         LookForHeldSpeeds();
@@ -803,7 +952,8 @@ void Step(uint64_t player, bool weaponChanged) {
                       gNames.weapon == kDualBlades && otherModOn ? Now::DualBladesLeft : Now::On;
     if (state != Now::On) DropTable();
     else if (gTableStale || !gTable.on) {
-        BuildTable();
+        BuildTable(gNames, gUpperNames, gTable);
+        if (gUpperNames.weapon >= 0) BuildTable(gUpperNames, gNames, gUpperTable);
         gTableStale = false;
     }
     if (state != gNowState)

@@ -8,7 +8,7 @@ Each mod also has a version for [SharpPluginLoader](https://github.com/Fexty1257
 
 | Mod (Nexus page) | Folder in `mods` | Version | Version for SharpPluginLoader |
 |---|---|---|---|
-| [Attack Faster with Any Weapon](https://www.nexusmods.com/monsterhunterworld/mods/9134) | `AttackFaster` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/AttackFaster) |
+| [Attack Faster with Any Weapon](https://www.nexusmods.com/monsterhunterworld/mods/9134) | `AttackFaster` | 1.1.0 | [C#](https://github.com/LoneWolfYamamoto/AttackFaster) |
 | [Normal Attacks Wound Monsters](https://www.nexusmods.com/monsterhunterworld/mods/9137) | `AttacksWound` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/AttacksWound) |
 | [Auto Meal](https://www.nexusmods.com/monsterhunterworld/mods/9136) | `AutoMeal` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/AutoMeal) |
 | [Skip Double Confirmations](https://www.nexusmods.com/monsterhunterworld/mods/9046) | `DoubleConfirmSkip` | 1.1.0 | [C#](https://github.com/LoneWolfYamamoto/DoubleConfirmSkip) |
@@ -57,7 +57,7 @@ You need Windows, Python 3.9 or later, and these two (they are not included):
 python build.py --llvm=<folder of llvm-mingw> --imgui=<folder of Dear ImGui> PickupAll
 ```
 
-The DLL is then in `out\nativePC\plugins`. Without a name, all mods are built. With these two versions, the result is the same as the DLL on Nexus, except for the build time in its header.
+The DLL is then in `out\nativePC\plugins`. Without a name, all mods are built. With these two versions, the result is the same as the DLL on Nexus, except for the build time in its header. A mod that has not been updated since `base` last changed was built with the earlier `base`.
 
 ## Notes
 
@@ -94,7 +94,7 @@ Windows と Python 3.9 以降のほかに、次の 2 つが必要です（同梱
 python build.py --llvm=<llvm-mingw のフォルダ> --imgui=<Dear ImGui のフォルダ> PickupAll
 ```
 
-DLL は `out\nativePC\plugins` にできます。名前を付けなければ、全部の MOD をビルドします。上の 2 つのバージョンを使うと、ヘッダーのビルド時刻を除いて、Nexus の DLL と同じものになります。
+DLL は `out\nativePC\plugins` にできます。名前を付けなければ、全部の MOD をビルドします。上の 2 つのバージョンを使うと、ヘッダーのビルド時刻を除いて、Nexus の DLL と同じものになります。`base` を変えたあとに更新していない MOD の DLL は、前の `base` でビルドしたものです。
 
 ## 注意
 

@@ -19,7 +19,7 @@ BIN = os.path.join(LLVM, 'bin')
 CXX = os.path.join(BIN, 'x86_64-w64-mingw32-clang++.exe')
 # version and English title
 MODS = {
-    'AttackFaster': ('1.0.0', 'Attack Faster with Any Weapon'),
+    'AttackFaster': ('1.1.0', 'Attack Faster with Any Weapon'),
     'AttacksWound': ('1.0.0', 'Normal Attacks Wound Monsters'),
     'AutoMeal': ('1.0.0', 'Auto Meal'),
     'DoubleConfirmSkip': ('1.1.0', 'Skip Double Confirmations'),

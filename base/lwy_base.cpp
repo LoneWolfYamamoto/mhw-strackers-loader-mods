@@ -53,6 +53,10 @@ void WriteLine(const char* format, va_list args) {
         DWORD done = 0;
         WriteFile(gLog, line, static_cast<DWORD>(n), &done, nullptr);
         gLogBytes += done;
+        if (gLogBytes >= kLogLimit) {
+            constexpr char kFull[] = "The log is full (2 MB): nothing more is written until the game is started again.\r\n";
+            WriteFile(gLog, kFull, sizeof kFull - 1, &done, nullptr);
+        }
     }
     ReleaseSRWLockExclusive(&gLogLock);
 }
@@ -1184,6 +1188,7 @@ constexpr Named kKeys[] = {
     {"ScrollLock", VK_SCROLL}, {"Semicolon", VK_OEM_1}, {"Plus", VK_OEM_PLUS}, {"Comma", VK_OEM_COMMA}, {"Minus", VK_OEM_MINUS},
     {"Period", VK_OEM_PERIOD}, {"Slash", VK_OEM_2}, {"Backquote", VK_OEM_3}, {"LeftBracket", VK_OEM_4}, {"Backslash", VK_OEM_5},
     {"RightBracket", VK_OEM_6}, {"Quote", VK_OEM_7}, {"MiddleMouse", VK_MBUTTON}, {"XButton1", VK_XBUTTON1}, {"XButton2", VK_XBUTTON2},
+    {"Mouse4", VK_XBUTTON1}, {"Mouse5", VK_XBUTTON2},        // other names of the same two; KeyName gives the first one
     {"LeftMouse", VK_LBUTTON}, {"RightMouse", VK_RBUTTON}, {"Shift", VK_SHIFT}, {"Ctrl", VK_CONTROL}, {"Control", VK_CONTROL},
     {"Alt", VK_MENU}, {"LeftShift", VK_LSHIFT}, {"RightShift", VK_RSHIFT}, {"LeftCtrl", VK_LCONTROL}, {"RightCtrl", VK_RCONTROL}, {"LeftAlt", VK_LMENU},
     {"RightAlt", VK_RMENU}, {"NumLock", VK_NUMLOCK}, {"Apps", VK_APPS}, {"Oem102", VK_OEM_102}, {"Convert", VK_CONVERT}, {"NonConvert", VK_NONCONVERT}};
