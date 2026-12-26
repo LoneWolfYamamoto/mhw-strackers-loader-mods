@@ -99,15 +99,15 @@ bool PlainData(u64 from, u64 size) {
 }
 
 // ---------- the travel actions ----------
-struct Group { const char* name; int setting; u32 motions[2]; };
+struct Group { const char* name; int setting; u32 motions[3]; };
 // Only these motions are played faster. The end of each one is what the scene waits for; at the lift-off, in the flight, while hanging from
 // the wingdrake and on the cart it waits for something else, so a faster motion would gain nothing.
 constexpr Group kGroups[] = {
-    {"departure", kDepart, {0x60B0, 0x60B0}},                // its end starts the departure delay
-    {"landing", kLand, {0x60B4, 0x60B5}},                    // drop, settle
-    {"walk", kWalk, {0x301C, 0x301C}},
-    {"faint", kFaint, {0x10A1, 0x10A1}},                     // off the cart and up
-    {"tent", kTent, {0x301C, 0x301C}},                       // walking out
+    {"departure", kDepart, {0x60B0}},                        // its end starts the departure delay
+    {"landing", kLand, {0x60B4, 0x60B5, 0x1A}},              // drop, settle, and the settle next to a monster
+    {"walk", kWalk, {0x301C}},
+    {"faint", kFaint, {0x10A1}},                             // off the cart and up
+    {"tent", kTent, {0x301C}},                               // walking out
 };
 constexpr const Group *kDeparture = kGroups, *kLanding = kGroups + 1, *kArrival = kGroups + 2, *kGetUp = kGroups + 3, *kTentWalk = kGroups + 4;
 
@@ -137,9 +137,10 @@ constexpr Travel kTravels[] = {
 constexpr u64 kFaintState = 0x30, kCameraStep = 0x38, kWalkVariant = 0x40, kWalkTimer = 0x44;
 constexpr int kOffTheCart = 2;           // kFaintState: from here on it waits for nothing but the end of the motion
 
-constexpr u32 kSettle = 0x60B5, kNoMotion = 0xFFFFFFFF;
+constexpr u32 kSettle = 0x60B5, kSettleNear = 0x1A, kNoMotion = 0xFFFFFFFF;
 constexpr float kCameraFrame = 105;      // frame of the departure motion in which the game switches the camera (seen at 105.4 to 105.9)
-constexpr float kSlideLow = 0.45f, kSlideHigh = 0.55f, kSlideMargin = 0.02f;               // the game's own slide time is 0.5 s
+constexpr float kSlide = 0.5f, kSlideNear = 1.2f;       // the game's own slide times: usually, and next to a monster
+constexpr float kSlideOff = 0.05f, kSlideMargin = 0.02f;
 constexpr int kMostFrames = 1000, kMostHolds = 8;        // of raised speed in one action, next to MaxSeconds
 constexpr float kFaintLonger = 2.5f;     // getting up is 6.9 s long at the game's speed
 
@@ -270,10 +271,12 @@ Wish Departing(u64 object, float frame, float speed) {
 
 Wish Settling(const Travel& t, u64 object, float speed) {
     // At its start the hunter slides onto the landing point, for 0.5 s of game time that the action object holds. A held stick may end the
-    // motion from frame 50 on, whatever the speed. So it is played faster only when the slide is over (about frame 31).
+    // motion from frame 50 on, whatever the speed. So it is played faster only when the slide is over (about frame 31). Next to a monster
+    // the slide takes 1.2 s (about frame 73 of 238).
+    const float usual = gScene.motion == kSettleNear ? kSlideNear : kSlide;
     const float time = Float(object + addr::Actions::kActionTime), slide = Float(object + t.slide);
     if (!Known(gScene.settleStart) || !Known(time)) return {1, "the clock of the landing cannot be read"};
-    if (!(slide >= kSlideLow && slide <= kSlideHigh)) return {1, "the slide of the landing does not take the game's 0.5 s", true};
+    if (!(slide >= usual - kSlideOff && slide <= usual + kSlideOff)) return {1, "the slide of the landing does not take the game's time", true};
     if (!(time - gScene.settleStart >= slide + kSlideMargin)) return {1, "the slide of the landing is not over"};
     return {speed};
 }
@@ -284,14 +287,15 @@ Wish WantedSpeed(const Travel& t, u64 unit, u64 object, float frame) {
     if (!gSettings[kEnabled].On()) return {1, "switched off", true};
     if (speed <= 1) return {1, "x1 is set", true};
     if (Get(unit + addr::Hunter::kActions + addr::Actions::kStep, 0) != 2) return {1, "the action does not run yet"};
-    if (motion != t.group->motions[0] && motion != t.group->motions[1]) return {1, "another motion"};
+    const auto& those = t.group->motions;
+    if (!motion || std::find(std::begin(those), std::end(those), motion) == std::end(those)) return {1, "another motion"};
     if (t.group == kDeparture) return Departing(object, frame, speed);
     if (t.group == kGetUp && Get(object + kFaintState, 0) != kOffTheCart) return {1, "still on the cart"};
     // One kind of the walk starts its fade from black with a timer of its own, which the game counts down to below 0. If the motion ended
     // before that, the picture would stay black.
     if (t.group == kArrival && Get(object + kWalkVariant, u8{1}) != 0 && !(Get(object + kWalkTimer, 1.0f) < 0))
         return {1, "this walk waits for its fade", true};
-    if (t.group == kLanding && motion == kSettle) return Settling(t, object, speed);
+    if (t.group == kLanding && (motion == kSettle || motion == kSettleNear)) return Settling(t, object, speed);
     return {speed};
 }
 
@@ -342,7 +346,7 @@ void Look(const Travel& t, u64 unit, u64 layer, u64 object) {
     const u32 motion = Get(unit + addr::Hunter::kMotion, kNoMotion);
     if (motion != gScene.motion) {
         gScene.motion = motion;
-        gScene.settleStart = motion == kSettle ? gScene.time : kNone;
+        gScene.settleStart = motion == kSettle || motion == kSettleNear ? gScene.time : kNone;
         Detail("  motion 0x%X from frame %.1f of %.0f, %.3f s after the start", motion, static_cast<double>(frame),
                static_cast<double>(Float(layer + addr::AnimLayer::kLastFrame)), after);
     }
