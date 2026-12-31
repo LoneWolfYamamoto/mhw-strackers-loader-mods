@@ -109,7 +109,7 @@ void TakeKey(const Message& m) {
     // VK_DBE_...: Windows does not say of the keys of a Japanese keyboard for kana, half and full width when they are let go, so they cannot be used
     if (key >= 0xF0 && key <= 0xF6) return;
     if (!modifier && !(gKey->flags & kOneKey)) key |= (m.ctrl ? kCtrl : 0) | (m.shift ? kShift : 0) | (m.alt ? kAlt : 0);
-    if (!std::strcmp(name, "none") || key == MenuOptions().key) return;      // a key without a name, or the one of this menu
+    if (!std::strcmp(name, "none") || IsMenuKey(key)) return;               // a key without a name, or one of this menu
     Set(*gKeyOf, *gKey, key);
     gTaken = key & 0xFF;
     gTakenAt = Seconds();

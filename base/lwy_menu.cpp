@@ -7,6 +7,7 @@
 // The game's input is stopped with the game's own switch: the byte that Steam's overlay sets while it is open (exe+0x22E58E0 reads it,
 // six places call that and only ask "is it 0"). A second byte, set while the window is moved, stops the game from holding the mouse.
 // The menu writes 2 into both, not the 1 of the game, so it can always tell its own value from the one of the overlay.
+#include "lwy_game.h"
 #include "lwy_menu_parts.h"
 
 #include <xinput.h>
@@ -34,18 +35,21 @@ int gFrames;
 bool gOpen, gBroken, gGivingBack;                // gGivingBack: closed, but a button that was held then is still down
 double gLastFrame, gGiveBackAt;
 int gTicksWithoutFrame, gTimesWithoutFrame;
-bool gKeyWasDown = true;
 bool gOverlays;                                  // a mod draws over the game
 bool gDrawnOnce;                                 // the way to the picture has worked
 
 // ---------- LoneWolfMenu.ini ----------
 wchar_t gIniPath[MAX_PATH];
 Options gOptions{VK_F5, false, 1.0f};
+struct MenuKey { int key; bool free, down; };    // down: only a new press counts, so true at first
+MenuKey gKeys[2] = {{VK_F5, true, true}, {VK_F6, true, true}};
+bool gOwnKey;                                    // from the file: then it is the only one
 
 constexpr char kIniStart[] =
     "; The menu of LoneWolfYamamoto's mods for Stracker's Loader. This file is read when the game starts.\r\n"
     "[Menu]\r\n"
-    "; The key that opens and closes the menu, for example F5 or Ctrl+F7. Empty: F5, or F6 when SharpPluginLoader is used too.\r\n"
+    "; The key that opens and closes the menu, for example Home or Ctrl+F7. Empty: F5 and F6 both do it;\r\n"
+    "; if one of them opens the menu of the SharpPluginLoader versions or is a key of one of these mods, only the other one.\r\n"
     "Key=\r\n"
     "; en, ja or auto (the language of Windows)\r\n"
     "Language=en\r\n"
@@ -72,55 +76,61 @@ void ReadOptions() {
         IniValue(gIniPath, L"Key", key);
         IniValue(gIniPath, L"Scale", scale);
     }
-    const bool spl = GetModuleHandleW(L"coreclr.dll") != nullptr;       // the F5 menu of the SharpPluginLoader versions keeps its key
-    gOptions.key = KeyFromName(key);
-    if (!gOptions.key) {
-        if (key[0]) Log("menu: Key=%s in LoneWolfMenu.ini is not the name of a key", key);
-        gOptions.key = spl ? VK_F6 : VK_F5;
-    }
+    if (const int own = KeyFromName(key)) {
+        gOwnKey = true;
+        gKeys[0].key = gOptions.key = own;
+        gKeys[1].key = 0;
+    } else if (key[0]) Log("menu: Key=%s in LoneWolfMenu.ini is not the name of a key", key);
     gOptions.ja = ReadLanguage(gIniPath);
     TellLanguage(gOptions.ja);
     const double size = std::atof(scale);
     gOptions.scale = size >= 0.5 && size <= 3 ? static_cast<float>(size) : 1.0f;
-    char name[48];
-    KeyName(gOptions.key, name, sizeof name);
+    char name[48] = "F5 or F6";
+    if (gOwnKey) KeyName(gOptions.key, name, sizeof name);
     Log("menu: this DLL runs the menu for all mods; key %s, language %s, size %g", name, gOptions.ja ? "ja" : "en", static_cast<double>(gOptions.scale));
 }
 
 // ---------- the other menu ----------
 // The SharpPluginLoader versions have a menu of their own. It is there when SharpPluginLoader runs and one of their DLLs below CSharp has the
-// menu built in (its name stands in the DLL). A thread looks for that once, because some megabytes may have to be read.
-constexpr char kOtherMenu[] = "EmbeddedModMenu";
-constexpr DWORD kLargestDll = 8u << 20;
-std::atomic<bool> gOtherMenu{false};
-char gOtherKey[24];                              // game thread: as it stands in ModMenuSettings.json, read each time the menu opens
+// menu built in (its name stands in the DLL). A thread looks for that, because some megabytes may have to be read. It looks again when the DLLs
+// are not the same any more: SharpPluginLoader also takes plugins that are copied in while the game runs.
+constexpr char kOtherMenu[] = "EmbeddedModMenu", kNoMenu[] = "";
+constexpr DWORD kLargestDll = 8u << 20, kLookEvery = 5000;
+constexpr int kDeepest = 12;                     // folders in folders: only stops links that lead in a circle
+std::atomic<const char*> gOtherKey{nullptr};     // its key, as SharpPluginLoader calls it. kNoMenu = there is no such menu, null = not known yet
+
+struct Look { char* room; std::uint64_t stamp; bool unread; };         // room: for one file; without it only the stamp is made
 
 HANDLE OpenToRead(const wchar_t* path) {
     return CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
 }
 
-bool HasOtherMenu(const wchar_t* path, char* room) {
+bool HasOtherMenu(const wchar_t* path, Look& look) {
     HANDLE h = OpenToRead(path);
-    if (h == INVALID_HANDLE_VALUE) return false;
     DWORD size = 0;
-    if (!ReadFile(h, room, kLargestDll, &size, nullptr)) size = 0;
-    CloseHandle(h);
-    return std::search(room, room + size, kOtherMenu, kOtherMenu + sizeof kOtherMenu - 1) != room + size;
+    if (h == INVALID_HANDLE_VALUE || !ReadFile(h, look.room, kLargestDll, &size, nullptr)) look.unread = true;
+    if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    return std::search(look.room, look.room + size, kOtherMenu, kOtherMenu + sizeof kOtherMenu - 1) != look.room + size;
 }
 
-// all DLLs in one folder, and in the folders in it
-bool LookIn(const wchar_t* folder, bool deeper, char* room) {
+// SharpPluginLoader takes the DLLs in all folders below CSharp, but not those that lie directly in a folder named "Loader"
+bool LookIn(const wchar_t* folder, int depth, Look& look) {
     wchar_t path[MAX_PATH];
     WIN32_FIND_DATAW f;
     if (_snwprintf_s(path, std::size(path), _TRUNCATE, L"%s\\*", folder) < 0) return false;
     HANDLE h = FindFirstFileW(path, &f);
     if (h == INVALID_HANDLE_VALUE) return false;
+    const bool loader = !std::wcscmp(std::wcsrchr(folder, L'\\') + 1, L"Loader");
     bool found = false;
     do {
-        if (f.cFileName[0] == L'.' || _snwprintf_s(path, std::size(path), _TRUNCATE, L"%s\\%s", folder, f.cFileName) < 0) continue;
+        if (!std::wcscmp(f.cFileName, L".") || !std::wcscmp(f.cFileName, L"..")) continue;
+        if (_snwprintf_s(path, std::size(path), _TRUNCATE, L"%s\\%s", folder, f.cFileName) < 0) continue;
         const std::size_t n = std::wcslen(f.cFileName);
-        if (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) found = deeper && _wcsicmp(f.cFileName, L"Loader") != 0 && LookIn(path, false, room);
-        else if (n > 4 && _wcsicmp(f.cFileName + n - 4, L".dll") == 0) found = HasOtherMenu(path, room);
+        if (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) found = depth > 0 && LookIn(path, depth - 1, look);
+        else if (!loader && n >= 4 && !std::wcscmp(f.cFileName + n - 4, L".dll")) {
+            for (const DWORD x : {f.nFileSizeLow, f.ftLastWriteTime.dwLowDateTime, f.ftLastWriteTime.dwHighDateTime}) look.stamp = (look.stamp ^ x) * 0x100000001B3;
+            found = look.room && HasOtherMenu(path, look);
+        }
     } while (!found && FindNextFileW(h, &f));
     FindClose(h);
     return found;
@@ -131,36 +141,131 @@ bool OtherPath(wchar_t (&to)[MAX_PATH], const wchar_t* rest) {               // 
     return name && _snwprintf_s(to, std::size(to), _TRUNCATE, L"%.*s%s", static_cast<int>(name + 1 - gIniPath), gIniPath, rest) >= 0;
 }
 
-DWORD WINAPI LookForOtherMenu(void*) {
-    wchar_t folder[MAX_PATH];
-    void* room = OtherPath(folder, L"CSharp") ? VirtualAlloc(nullptr, kLargestDll, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) : nullptr;
-    if (!room) return 0;
-    gOtherMenu.store(LookIn(folder, true, static_cast<char*>(room)));
-    VirtualFree(room, 0, MEM_RELEASE);
-    return 0;
+// The settings file of that menu, read as .NET does it: with one mistake anywhere in the file the menu has its default key.
+struct Json {
+    const char* p;                               // a zero is at the end
+    char key[32] = "";                           // "MenuKey", when that is a text
+    int keys = 0;
+
+    bool Is(char c) {
+        p += std::strspn(p, " \t\r\n");
+        if (*p != c) return false;
+        ++p;
+        return true;
+    }
+    bool Text(char (&to)[32]) {                  // a long one is cut
+        if (!Is('"')) return false;
+        std::size_t n = 0;
+        for (; *p != '"'; ++p) {
+            unsigned c = static_cast<unsigned char>(*p);
+            if (c < ' ') return false;
+            if (c == '\\') {
+                constexpr char kLetters[] = "\"\\/bfnrt", kMeant[] = "\"\\/\b\f\n\r\t";
+                ++p;
+                if (*p == 'u') {
+                    char number[5] = "";
+                    if (std::strspn(p + 1, "0123456789abcdefABCDEF") < 4) return false;
+                    std::memcpy(number, p + 1, 4);
+                    c = static_cast<unsigned>(std::strtoul(number, nullptr, 16));
+                    p += 4;
+                } else {
+                    const char* const at = *p ? std::strchr(kLetters, *p) : nullptr;
+                    if (!at) return false;
+                    c = static_cast<unsigned char>(kMeant[at - kLetters]);
+                }
+            }
+            if (n < sizeof to - 1) to[n++] = c && c < 0x7F ? static_cast<char>(c) : '?';
+        }
+        to[n] = 0;
+        ++p;
+        return true;
+    }
+    bool Number() {
+        const auto digits = [&] { const std::size_t n = std::strspn(p, "0123456789"); p += n; return n > 0; };
+        if (*p == '-') ++p;
+        if (*p == '0') ++p;
+        else if (!digits()) return false;
+        if (*p == '.') { ++p; if (!digits()) return false; }
+        if (*p != 'e' && *p != 'E') return true;
+        ++p;
+        if (*p == '+' || *p == '-') ++p;
+        return digits();
+    }
+    bool Value(int depth) {
+        char text[32];
+        const bool object = Is('{');
+        if (object || Is('[')) {
+            const char end = object ? '}' : ']';
+            if (depth == 64) return false;
+            do {
+                if (Is(end)) return true;        // also after a last comma
+                if (object && (!Text(text) || !Is(':'))) return false;
+                if (object && !depth && !std::strcmp(text, "MenuKey")) {
+                    if (keys++) return false;    // a name that is there twice is a mistake, too
+                    if (Is('"')) {
+                        --p;
+                        if (!Text(key)) return false;
+                        continue;
+                    }
+                }
+                if (!Value(depth + 1)) return false;
+            } while (Is(','));
+            return Is(end);
+        }
+        if (*p == '"') return Text(text);
+        for (const char* word : {"true", "false", "null"})
+            if (const std::size_t n = std::strlen(word); !std::strncmp(p, word, n)) { p += n; return true; }
+        return Number();
+    }
+    bool Good() {
+        if (!std::strncmp(p, "\xEF\xBB\xBF", 3)) p += 3;
+        if (!Is('{')) return false;
+        --p;
+        return Value(0) && Is(0);
+    }
+};
+
+// "MenuKey": "F6" in ModMenuSettings.json. Without the name of a key it is F5, as in that menu.
+const char* ReadOtherKey(char* room) {
+    wchar_t path[MAX_PATH];
+    HANDLE h = OtherPath(path, L"CSharp\\ModMenuSettings\\ModMenuSettings.json") ? OpenToRead(path) : INVALID_HANDLE_VALUE;
+    DWORD size = 0;
+    if (h != INVALID_HANDLE_VALUE) {
+        if (!ReadFile(h, room, kLargestDll - 1, &size, nullptr)) size = 0;
+        CloseHandle(h);
+    }
+    room[size] = 0;
+    Json json{room};
+    if (!json.Good()) return "F5";
+    constexpr char kBlank[] = " \t\r\n\v\f";
+    char* const key = json.key + std::strspn(json.key, kBlank);
+    for (std::size_t n = std::strlen(key); n && std::strchr(kBlank, key[n - 1]); --n) key[n - 1] = 0;
+    const char* const name = SplKeyName(key);
+    return name ? name : "F5";
 }
 
-// "MenuKey": "F6" in ModMenuSettings.json. Without a key that can be shown it is F5, as in that menu.
-void ReadOtherKey() {
-    gOtherKey[0] = 0;
-    wchar_t path[MAX_PATH];
-    if (!gOtherMenu.load() || !GetModuleHandleW(L"coreclr.dll") || !OtherPath(path, L"CSharp\\ModMenuSettings\\ModMenuSettings.json")) return;
-    HANDLE h = OpenToRead(path);
-    if (h == INVALID_HANDLE_VALUE) return;
-    static char text[32768];
-    DWORD size = 0;
-    if (!ReadFile(h, text, sizeof text - 1, &size, nullptr)) size = 0;
-    CloseHandle(h);
-    text[size] = 0;
-    char key[sizeof gOtherKey] = "";
-    const char* at = std::strstr(text, "\"MenuKey\"");
-    if (at) at = std::strchr(at + 9, ':');
-    if (at) at += 1 + std::strspn(at + 1, " \t\r\n");
-    if (at && *at == '"') {
-        const std::size_t n = std::strspn(at + 1, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+");
-        if (n && n < sizeof key && at[1 + n] == '"') std::memcpy(key, at + 1, n);
+DWORD WINAPI LookForOtherMenu(void*) {
+    wchar_t folder[MAX_PATH];
+    const bool place = OtherPath(folder, L"CSharp");
+    int unread = 0;
+    for (std::uint64_t seen = 0;; Sleep(kLookEvery)) {
+        const bool spl = GetModuleHandleW(L"coreclr.dll") != nullptr;       // without it a DLL that was left there does nothing
+        Look look{nullptr, spl ? 2u : 1u, false};
+        if (spl && place) LookIn(folder, kDeepest, look);
+        if (look.stamp == seen) continue;
+        seen = look.stamp;
+        const char* key = kNoMenu;
+        if (spl) {
+            look.room = place ? static_cast<char*>(VirtualAlloc(nullptr, kLargestDll, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)) : nullptr;
+            if (!look.room) key = "F5";
+            else {
+                if (LookIn(folder, kDeepest, look)) key = ReadOtherKey(look.room);
+                VirtualFree(look.room, 0, MEM_RELEASE);
+            }
+            if (look.unread && ++unread < 5) seen = 0;                      // somebody else had a file for himself: once more
+        }
+        gOtherKey.store(key, std::memory_order_release);
     }
-    std::snprintf(gOtherKey, sizeof gOtherKey, "%s", key[0] ? key : "F5");
 }
 
 // ---------- the messages of the game's window (window thread) ----------
@@ -470,14 +575,81 @@ void OverlayTick() {
 }
 
 // ---------- opening ----------
+// Without a key in LoneWolfMenu.ini F5 and F6 both work, except the one that opens the other menu.
+const char* gChosenFor;                          // gOtherKey when that was looked at last
+int gWaiting;                                    // pressed while it was not known yet whether the key belongs to the other menu
+double gWaitingSince;
+constexpr double kWaitsAtMost = 3.0, kAskedLately = 0.5;                     // seconds
+
+// A mod of ours has this key for something else, alone or with Ctrl, Shift or Alt: the menu does not look at those. Its name, null = none
+const char* KeyOfMod(int key) {
+    const Shared* s = SharedBlock();
+    const std::uint32_t n = s ? s->modCount.load(std::memory_order_acquire) : 0;
+    for (std::uint32_t i = 0; i < n && i < std::size(s->mods); ++i) {
+        const SharedMod* m = s->mods[i].load(std::memory_order_acquire);
+        if (!SameForm(m)) continue;
+        for (std::uint32_t k = 0; k < m->settingCount; ++k)
+            if (m->settings[k].kind == Kind::Key && (m->settings[k].I() & 0xFF) == key) return m->name;
+    }
+    return nullptr;
+}
+
+// F5 or F6 is left to a mod only while the other one is still there for the menu.
+void ChooseKeys() {
+    static const char* ofMod[2];
+    static double lookAt;
+    const char* const other = gOtherKey.load(std::memory_order_acquire);
+    if (gOwnKey || !other || (other == gChosenFor && Seconds() < lookAt)) return;
+    lookAt = Seconds() + 0.25;
+    const char* const mod[2] = {KeyOfMod(VK_F5), KeyOfMod(VK_F6)};
+    if (other == gChosenFor && mod[0] == ofMod[0] && mod[1] == ofMod[1]) return;
+    gChosenFor = other;
+    std::memcpy(ofMod, mod, sizeof ofMod);
+    for (MenuKey& k : gKeys) {
+        char name[48];
+        KeyName(k.key, name, sizeof name);
+        k.free = std::strcmp(name, other) != 0;
+    }
+    const char* left = nullptr;
+    if (gKeys[0].free && gKeys[1].free && !mod[0] != !mod[1]) {
+        gKeys[mod[0] ? 0 : 1].free = false;
+        left = mod[0] ? mod[0] : mod[1];
+    }
+    gOptions.key = gKeys[gKeys[0].free ? 0 : 1].key;
+    Log("menu: %s%s%s%s%s", gKeys[0].free && gKeys[1].free ? "F5 and F6 open it" : gKeys[0].free ? "F5 opens it" : "F6 opens it",
+        other[0] ? "; the menu of the SharpPluginLoader versions has " : "", other, left ? "; the other one is a key of " : "", left ? left : "");
+}
+
+// F5 and F6 are like one button: the second one does nothing while the first is held.
 bool KeyPressed() {
-    const int key = gOptions.key;
-    auto down = [](int k) { return (GetAsyncKeyState(k) & 0x8000) != 0; };
-    const bool now = down(key & 0xFF) && (!(key & kCtrl) || down(VK_CONTROL)) && (!(key & kShift) || down(VK_SHIFT)) && (!(key & kAlt) || down(VK_MENU));
-    const bool pressed = now && !gKeyWasDown;
-    gKeyWasDown = now;
+    ChooseKeys();
+    static double asked = -kAskedLately;
+    const double now = Seconds();
+    const bool lately = now - asked < kAskedLately;
+    asked = now;
+    int pressed = 0;
+    bool held = false;
+    for (MenuKey& k : gKeys) {
+        if (!k.key || !k.free) { k.down = true; continue; }                  // not asked for: that could take the press from the other menu
+        auto down = [](int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; };
+        const int state = GetAsyncKeyState(k.key & 0xFF);
+        const bool with = (!(k.key & kCtrl) || down(VK_CONTROL)) && (!(k.key & kShift) || down(VK_SHIFT)) && (!(k.key & kAlt) || down(VK_MENU));
+        // Bit 0: it went down since the last question. So a press counts that began and ended between two frames. After a pause it may be an old one.
+        const bool isDown = with && (state & 0x8000), wasShort = with && (state & 1) && lately;
+        if (isDown || wasShort) pressed = k.key;
+        held |= k.down;
+        k.down = isDown;
+    }
     // a letter as menu key can still be typed into a text field
-    return pressed && WindowInFront() && !(gOpen && TypingText() && !(key & (kCtrl | kAlt)) && MapVirtualKeyW(static_cast<UINT>(key & 0xFF), MAPVK_VK_TO_CHAR));
+    const auto typed = [&] { return gOpen && TypingText() && !(pressed & (kCtrl | kAlt)) && MapVirtualKeyW(static_cast<UINT>(pressed & 0xFF), MAPVK_VK_TO_CHAR); };
+    if (pressed && (held || !WindowInFront() || typed())) pressed = 0;
+    if (!gOwnKey && !gChosenFor) {
+        if (pressed) { gWaiting = pressed; gWaitingSince = now; }
+        return false;
+    }
+    if (!pressed && gWaiting && IsMenuKey(gWaiting) && now - gWaitingSince < kWaitsAtMost && WindowInFront()) pressed = gWaiting;
+    gWaiting = 0;
+    return pressed != 0;
 }
 
 bool Prepared() {
@@ -496,7 +668,6 @@ void OpenMenu(Shared* s) {
     gCount = 0;
     gLost = false;
     ReleaseSRWLockExclusive(&gListLock);
-    ReadOtherKey();
     gOpen = true;
     gGivingBack = false;
     gLeadsHere = 0;
@@ -536,7 +707,10 @@ void FindRole(Shared* s) {
     gRole = host == static_cast<std::uint32_t>(own) + 1 ? Role::Host : Role::Other;
     if (gRole != Role::Host) return;
     ReadOptions();
+    const bool spl = GetModuleHandleW(L"coreclr.dll") != nullptr;
+    if (!spl) gOtherKey = kNoMenu;
     if (HANDLE h = CreateThread(nullptr, 0, LookForOtherMenu, nullptr, 0, nullptr)) CloseHandle(h);
+    else if (spl) gOtherKey = "F5";              // not to be found out: then as if it were there
     if (!CodeAsExpected()) Broken("the game's program is not as expected");
 }
 
@@ -656,7 +830,14 @@ bool WindowInFront() {
 }
 
 int Notices(const NoticeLine*& lines) { lines = gLines; return gLineCount; }
-const char* OtherMenuKey() { return gOtherKey; }
+const char* OtherMenuKey() {
+    const char* const key = gOtherKey.load(std::memory_order_acquire);
+    return key ? key : "";
+}
+bool IsMenuKey(int key) {
+    // a menu key without Ctrl, Shift and Alt opens the menu with them, too
+    return std::any_of(std::begin(gKeys), std::end(gKeys), [&](const MenuKey& k) { return k.free && k.key && (k.key == key || k.key == (key & 0xFF)); });
+}
 
 const Options& MenuOptions() { return gOptions; }
 

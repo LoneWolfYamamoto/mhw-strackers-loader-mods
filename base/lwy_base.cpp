@@ -31,6 +31,9 @@ std::uint64_t gMainAtLoad, gUnitAtLoad;  // what existed when Stracker's Loader 
 using UpdateFn = std::uint64_t (*)(void*, void*, void*, void*);
 UpdateFn gOriginal;
 alignas(16) std::uint64_t gTable[kMainTableSize];     // the private method table
+std::uint64_t gBelow;                    // the table that the object had before ours: the game's own, or a copy of another mod
+std::uint64_t gNow, gOwners;             // its entry kUpdateSlot: as it is called now, and as the owner of that table made it (0 = not known)
+int gInside;                             // game thread: calls of Update() that have not come back
 bool gFirstFrame = true, gStarted, gOff, gStopped;       // game thread
 std::atomic<bool> gStop{false};          // set once by the worker
 
@@ -680,7 +683,7 @@ void DefaultIni() {
     char line[1400], value[64];
     auto add = [&] { Replace(gIniSize, 0, line); };
     std::snprintf(line, sizeof line, "; %s %s - settings. Save this file while the game runs and the change is used about a second later.\r\n"
-                  "; The most important ones are also in the menu in the game: F5 (F6 when SharpPluginLoader is used too).\r\n", kMod.titleEn, kMod.version);
+                  "; The most important ones are also in the menu in the game: F5, or F6 if F5 opens another menu.\r\n", kMod.titleEn, kMod.version);
     add();
     for (int i = 0; i < SettingCount(); ++i) {
         const char* section = SettingAt(i).section;
@@ -962,7 +965,59 @@ void StopWorking(const char* why) {
 
 namespace {
 
+// Code can run there: in the exe, in a DLL, or in memory that a mod made for a jump of its own
+bool Runs(std::uint64_t address) {
+    MEMORY_BASIC_INFORMATION m;
+    return address && VirtualQuery(reinterpret_cast<LPCVOID>(address), &m, sizeof m) && m.State == MEM_COMMIT && !(m.Protect & PAGE_GUARD) &&
+           (m.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY));
+}
+
+// The update that belongs to the table itself: of the game, or of the DLL in which that copy lies
+bool IsOwners(std::uint64_t update) {
+    if (gBelow == gExe + kMainTable) return update == gExe + kMainUpdate;
+    HMODULE a = nullptr, b = nullptr;
+    constexpr DWORD kHow = GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS;
+    return GetModuleHandleExW(kHow, reinterpret_cast<LPCWSTR>(gBelow), &a) && GetModuleHandleExW(kHow, reinterpret_cast<LPCWSTR>(update), &b) && a == b;
+}
+
+// What would be called without us. Some mods write their own update into the game's table, or into the one that the object has at that time. The
+// object uses neither any more once a DLL of ours has put its copy on top. So each of them asks the table below its own in every frame: a mod that
+// comes later is called, too, and one that takes itself out is not called any more.
+// The later one may have found our update in the object's table and call that as the one before: then we are inside already, and go on with what was
+// there before it.
+// What this cannot do: (1) When a DLL with a base from before 2026-12-30 stands directly in front of the game's table, a mod that comes later and
+// writes there is not called, as before. (2) Two later mods, and the second one takes the update before it from the object but writes into the
+// game's table: the first of the two is not called any more.
+UpdateFn Next() {
+    if (gInside > 1) {
+        const std::uint64_t before = reinterpret_cast<std::uint64_t>(gOriginal);
+        if (gInside == 2 && before != gNow && Runs(before)) return gOriginal;
+        return reinterpret_cast<UpdateFn>(gOwners ? gOwners : gExe + kMainUpdate);
+    }
+    static std::uint64_t left;
+    static int told;
+    std::uint64_t now;
+    if (!Read(gBelow + kUpdateSlot * 8, now) || now == gNow) left = 0;
+    else if (const bool runs = Runs(now); runs || now != left) {
+        if (++told <= 6) {
+            char place[96];
+            PlaceName(now, place, sizeof place);
+            Log("another mod changed the table %s: the update of every frame there is now %s (0x%llX); %s", gBelow == gExe + kMainTable ? "of the game" : "below ours",
+                place, static_cast<unsigned long long>(now), runs ? "it is called" : "no code can run there, so the one before is called");
+        }
+        (runs ? gNow : left) = now;
+        if (runs && IsOwners(now)) gOriginal = reinterpret_cast<UpdateFn>(gOwners = now);      // the one from before us has gone, maybe its DLL, too
+    }
+    return reinterpret_cast<UpdateFn>(gNow);
+}
+
 std::uint64_t Update(void* self, void* a, void* b, void* c) {
+    ++gInside;
+    if (gInside > 1) {                   // a second time in the same frame, see Next()
+        const std::uint64_t r = Next()(self, a, b, c);
+        --gInside;
+        return r;
+    }
     if (gFirstFrame) {
         gFirstFrame = false;
         Log("the per-frame call works (first frame %.1f s after the DLL was loaded)", Seconds());
@@ -984,7 +1039,9 @@ std::uint64_t Update(void* self, void* a, void* b, void* c) {
     }
     Frame();
     MenuTick();
-    return gOriginal(self, a, b, c);
+    const std::uint64_t r = Next()(self, a, b, c);
+    --gInside;
+    return r;
 }
 
 enum class Hooked { No, Yes, Refused };
@@ -998,13 +1055,25 @@ Hooked InstallUpdate() {
     const bool games = table == gExe + kMainTable;
     // while the base class is still being built the object has another table; another mod of this kind leaves a copy outside the exe
     if (!games && table >= gExe && table < gExeEnd) return Hooked::No;
-    if (entries[0] != gExe + kMainDelete || entries[3] != gExe + kMainSlot3 || !entries[kUpdateSlot] ||
-        (games && entries[kUpdateSlot] != gExe + kMainUpdate)) {
+    if (entries[0] != gExe + kMainDelete || entries[3] != gExe + kMainSlot3) {
         Log("the game's main object does not look as expected (table 0x%llX: %llX %llX %llX); the mod does nothing",
             static_cast<unsigned long long>(table), static_cast<unsigned long long>(entries[0]), static_cast<unsigned long long>(entries[3]),
             static_cast<unsigned long long>(entries[kUpdateSlot]));
         return Hooked::Refused;
     }
+    char place[96];
+    PlaceName(entries[kUpdateSlot], place, sizeof place);
+    if (!Runs(entries[kUpdateSlot])) {           // somebody may be at work there: a few seconds
+        static int tries;
+        if (++tries < 200) return Hooked::No;
+        Log("the update of every frame in table 0x%llX is %s (0x%llX), where no code can run; the mod does nothing",
+            static_cast<unsigned long long>(table), place, static_cast<unsigned long long>(entries[kUpdateSlot]));
+        return Hooked::Refused;
+    }
+    const bool taken = games && entries[kUpdateSlot] != gExe + kMainUpdate;
+    gBelow = table;
+    gNow = entries[kUpdateSlot];
+    gOwners = games ? gExe + kMainUpdate : IsOwners(gNow) ? gNow : 0;
     std::memcpy(gTable, entries, sizeof gTable);
     gOriginal = reinterpret_cast<UpdateFn>(entries[kUpdateSlot]);
     gTable[kUpdateSlot] = reinterpret_cast<std::uint64_t>(&Update);
@@ -1012,7 +1081,8 @@ Hooked InstallUpdate() {
     if (InterlockedCompareExchange64(reinterpret_cast<volatile LONG64*>(main), reinterpret_cast<LONG64>(gTable), static_cast<LONG64>(table)) !=
         static_cast<LONG64>(table))
         return Hooked::No;      // another mod was faster: read its table in the next round
-    Log("per-frame call installed (%s)", games ? "directly on the game's table" : "on top of another mod's table");
+    if (taken) Log("per-frame call installed (in front of %s, which another mod wrote into the game's table; it is called as before)", place);
+    else Log("per-frame call installed (%s)", games ? "directly on the game's table" : "on top of another mod's table");
     return Hooked::Yes;
 }
 

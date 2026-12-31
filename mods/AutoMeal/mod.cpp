@@ -1,7 +1,8 @@
 // Auto Meal (AutoMeal), the version for Stracker's Loader.
 //
 // Eats a canteen meal every time the hunter comes back to town from a quest or an expedition, and once right after the game was started, and pays
-// with one Gourmet Voucher, as if it had been ordered at the canteen. The Palico gets its part as well.
+// with one Gourmet Voucher, or the canteen's price when there is none (the setting PayWith; in zenny or research points, the setting Currency), as
+// if it had been ordered at the canteen. The Palico gets its part as well.
 //
 // What is eaten: the meal that is ticked in the menu (a set meal of the canteen, one of the game's My Sets, a meal eaten before, or one put
 // together in the menu); with nothing ticked, the last meal eaten by hand that can be ordered now. Every meal eaten by hand is remembered. Before
@@ -9,12 +10,19 @@
 //
 // When: about 10 seconds after coming into a town from a quest or an expedition, or into the first town after loading a save (at most once until
 // the game is started again, also when another save is loaded). Only when no meal is active, no voucher of the player's own is in use at the
-// canteen, and a Gourmet Voucher is in the box or the pouch. When the ticked meal cannot be ordered now, nothing is eaten and the chat says why.
+// canteen, and it can be paid for. When the ticked meal cannot be ordered now, nothing is eaten and the chat says why.
+//
+// Without a Gourmet Voucher: the meal is what the canteen gives now without one (fresh and used ingredients, skills by chance), worked out by
+// canteen.h and compared with the game's own functions right before it is eaten; a meal eaten before is cooked again. The price is the game's own.
+// Nothing is eaten while the canteen is closed, while a voucher of the party is in use (the canteen is free then), with too little of the chosen
+// currency (the other one is never used instead), or when a save has never used the counter and nothing was chosen.
 //
 // How: the game's own functions do the work: the one that gives a hunter a meal (it also tells the other players), the one that gives the Palico
-// its part, the one that uses up an item, and the one that closes the canteen after a meal. The meal is looked at again a second later and only
-// then paid for. A meal is paid for once or not at all: it is taken off the list before the item is used, and when the number of vouchers does not
-// go down by exactly one, the automatic meal stops until the game is started again. Every voucher used is announced in the chat.
+// its part, the ones that take an item or the price, and the one that closes the canteen after a meal. The meal is looked at again a second later
+// and only then paid for. A meal is paid for once or not at all: it is taken off the list before the item is used, and when the number of vouchers
+// does not go down by exactly one, the automatic meal stops until the game is started again. The same without a voucher; the game's
+// functions leave 0 when there is too little, so the balance is looked at before the meal and again right before it is paid. Every payment is
+// announced in the chat.
 //
 // canteen.h has the canteen's rules, meals.h the list of meals and its files, words.h the texts. This file: the settings, when to act, choosing,
 // eating and paying, and the page in the menu.
@@ -30,17 +38,37 @@ char gSayEaten[1024] = "", gSayReminder[1024] = "";
 void DrawPage(const Ui& ui);
 const char* IfAutoEat(bool);
 const char* IfNotify(bool);
+const char* IfPaying(bool);
+enum { kOnlyVouchers, kVouchersFirst, kAlwaysPay };      // PayWith
+constexpr const char* kPayEn[] = {"Gourmet Vouchers only", "Pay when I have no voucher", "Always pay", nullptr};
+constexpr const char* kPayJa[] = {"高級お食事券だけ", "券がなければ払う", "いつも払う", nullptr};
+constexpr const char* kCurrencyEn[] = {"Zenny", "Research points", nullptr};
+constexpr const char* kCurrencyJa[] = {"ゼニー", "調査ポイント", nullptr};
 
-enum { sEnabled, sAutoEat, sEatOnStart, sNotify, sPage, sNotifyFirst, sLanguage, sSayEaten, sSayReminder, sCount };
+enum { sEnabled, sAutoEat, sEatOnStart, sPayWith, sCurrency, sNotify, sPage, sNotifyFirst, sLanguage, sSayEaten, sSayReminder, sCount };
 Setting gSettings[] = {                  // kKeep: the page has no "Reset to default", as in the C# version
     {.section = "Settings", .key = "Enabled", .value = 1, .en = "Enabled", .ja = "入れる"},
     {.section = "Settings", .key = "AutoEat", .flags = kInPanel | kKeep, .value = 1, .en = "Eat after every quest", .ja = "クエストのあとに食べる",
-     .helpEn = "Costs one Gourmet Voucher each time. Off: only the reminder stays.",
-     .helpJa = "1 回ごとに、高級お食事券を 1 枚使います。切ると、知らせるだけになります。"},
+     .helpEn = "How it is paid is set below. Off: only the reminder stays.",
+     .helpJa = "払い方は下で選べます。切ると、知らせるだけになります。",
+     .iniHelp = "How it is paid is set with PayWith. Off: only the reminder stays."},
     {.section = "Settings", .key = "AutoEatOnStart", .flags = kInPanel | kKeep, .value = 1, .en = "Eat after starting the game",
-     .ja = "ゲームを始めたときも食べる", .helpEn = "In the first town you enter. Costs one Gourmet Voucher per game start.",
-     .helpJa = "最初に入った町で食べます。ゲームを始めるたびに、高級お食事券を 1 枚使います。",
-     .iniHelp = "In the first town you enter. Costs one Gourmet Voucher per game start. Only while AutoEat is on.", .grey = IfAutoEat},
+     .ja = "ゲームを始めたときも食べる", .helpEn = "In the first town you enter, once per game start.",
+     .helpJa = "最初に入った町で、ゲームを始めるたびに 1 回食べます。",
+     .iniHelp = "In the first town you enter, once per game start. Only while AutoEat is on.", .grey = IfAutoEat},
+    {.section = "Settings", .key = "PayWith", .kind = Kind::Choice, .flags = kInPanel | kKeep, .value = kVouchersFirst, .en = "Payment",
+     .ja = "支払い",
+     .helpEn = "When you cannot pay enough, or while the canteen is closed, nothing is eaten. Always pay leaves your vouchers alone, so it "
+               "eats nothing then even if you have some. New ingredients are used once you have opened the canteen.",
+     .helpJa = "払う分が足りないときと、食事場が閉まっている間は食べません。いつも払う設定では券を使わないので、券があっても足りなければ食べません。"
+               "新しく増えた食材は、食事場を一度開くと使われます。",
+     .choicesEn = kPayEn, .choicesJa = kPayJa, .grey = IfAutoEat},
+    {.section = "Settings", .key = "Currency", .kind = Kind::Choice, .flags = kInPanel | kKeep, .value = kZenny, .en = "Currency", .ja = "払うもの",
+     .helpEn = "The canteen's own price: usually 100 to 300 zenny or 50 to 150 research points, by canteen level. Half on days when the canteen is "
+               "half price. The other one is never used instead.",
+     .helpJa = "食事場と同じ代金です。ふだんは食事場の段階で、ゼニーなら 100〜300、調査ポイントなら 50〜150 です。食事場が半額の日は半額です。"
+               "足りなくても、もう片方では払いません。",
+     .choicesEn = kCurrencyEn, .choicesJa = kCurrencyJa, .grey = IfPaying},
     {.section = "Settings", .key = "Notify", .flags = kInPanel | kKeep, .value = 1, .en = "Remind me in the chat", .ja = "チャットで知らせる",
      .helpEn = "When you are in town and no meal is active.", .helpJa = "町にいて、食事の効果がないときに知らせます。"},
     {.section = "Settings", .key = "Page", .kind = Kind::Panel, .panel = DrawPage},
@@ -51,15 +79,18 @@ Setting gSettings[] = {                  // kKeep: the page has no "Reset to def
      .helpEn = "en = English, ja = Japanese. Follows the language of the F5 menu.", .text = gLanguage,
      .textSize = sizeof gLanguage},
     {.section = "Messages", .key = "MessageEaten", .kind = Kind::Text, .flags = kIniOnly, .en = "Chat line after a meal", .ja = "食べたときの文",
-     .helpEn = "Your own text. {name}, {gourmet} and {voucher} are filled in. Empty: the built-in text.",
+     .helpEn = "Your own text. {name}, {gourmet}, {voucher}, {paid}, {zenny} and {points} are filled in. For meals without a voucher it is used "
+               "only when it has {paid}, or {zenny} or {points}, whichever was paid. Empty: the built-in text.",
      .text = gSayEaten, .textSize = sizeof gSayEaten},
     {.section = "Messages", .key = "MessageReminder", .kind = Kind::Text, .flags = kIniOnly, .en = "Chat line of the reminder", .ja = "知らせの文",
-     .helpEn = "The same for the reminder.", .text = gSayReminder, .textSize = sizeof gSayReminder},
+     .helpEn = "The same for the reminder, with {name}, {gourmet} and {voucher}.", .text = gSayReminder, .textSize = sizeof gSayReminder},
 };
 static_assert(std::size(gSettings) == sCount);
-const Setting &gEnabled = gSettings[sEnabled], &gAutoEat = gSettings[sAutoEat], &gEatOnStart = gSettings[sEatOnStart], &gNotify = gSettings[sNotify],
-              &gNotifyFirst = gSettings[sNotifyFirst];
+const Setting &gEnabled = gSettings[sEnabled], &gAutoEat = gSettings[sAutoEat], &gEatOnStart = gSettings[sEatOnStart],
+              &gPayWith = gSettings[sPayWith], &gCurrency = gSettings[sCurrency],
+              &gNotify = gSettings[sNotify], &gNotifyFirst = gSettings[sNotifyFirst];
 const char* IfAutoEat(bool) { return gAutoEat.On() ? nullptr : ""; }
+const char* IfPaying(bool) { return gAutoEat.On() && gPayWith.I() != kOnlyVouchers ? nullptr : ""; }
 const char* IfNotify(bool) { return gNotify.On() ? nullptr : ""; }
 
 bool Ja() {                              // the chat and the lists
@@ -102,6 +133,7 @@ Rules gRules = Rules::NotCompared;       // whether canteen.h gives what the gam
 
 bool gStopped;                           // something did not add up: no automatic meal until the next start
 int gArrivals, gAutoMeals, gPaid, gHandMeals, gReminders, gChats;
+int gPaidMeals[2], gPaidSum[2];          // [Currency] meals without a voucher, and how much was paid for them
 
 // ---------- the save and the hunter ----------
 constexpr u64 kSaveSize = 0x26CC00, kSaving = 0x1F8D0;
@@ -164,6 +196,40 @@ Vouchers CountVouchers() {
         }
     }
     return {static_cast<int>(std::min<i64>(gourmet, 999999)), static_cast<int>(std::min<i64>(voucher, 999999))};
+}
+
+// ---------- without a voucher ----------
+enum class Pay { Voucher, Zenny, Points };
+Currency Of(Pay pay) { return pay == Pay::Points ? kPoints : kZenny; }
+constexpr const char* kMoney[] = {"zenny", "research points"};
+const char* MoneyIn(bool ja, Pay pay) { return ja ? kCurrencyJa[Of(pay)] : kMoney[Of(pay)]; }
+
+int Balance(Currency c) {                // of the slot in use, -1 = cannot be read or is no amount the game can have
+    const u64 save = SaveData();
+    i32 v;
+    return save && Read(save + kBalance[c], v) && v >= 0 && v <= 99999999 ? v : -1;
+}
+
+// What a meal costs now, by the game's own function. It does not check what it reads, so everything it needs is looked at first. -1 = not known
+int MealPrice(Currency c) {
+    constexpr u64 kEvents = 0x416DE0, kEventsKnown = 0x41EE90;       // the list of events, 24 bytes each, and a mark behind it
+    const u64 online = Raw(gGame.online), data = online ? Raw(online + 0x561A0) : 0;
+    u32 events;
+    u8 known;
+    if (!gPay[c].price || !SaveData() || !Raw(gGame.quest) || !Singleton(addr::kSMhAreaPtr)) return -1;
+    if (!Plausible(data) || !In(data + kEventsKnown, known) || !In(data + kEvents - 12, events)) return -1;
+    if (events > (kEventsKnown - kEvents) / 24) return -1;
+    const int price = reinterpret_cast<int (*)()>(gPay[c].price)();
+    return price >= 0 && price <= 9999 ? price : -1;
+}
+
+Currency Chosen() { return gCurrency.I() == kPoints ? kPoints : kZenny; }
+
+// How the next meal is paid; gourmet = the number of Gourmet Vouchers, -1 = cannot be counted. Never the other currency instead of the chosen one
+Pay PayFor(int gourmet) {
+    const Currency c = Chosen();
+    if (gPayWith.I() != kAlwaysPay && (gPayWith.I() != kVouchersFirst || gourmet != 0 || !gPay[c].add)) return Pay::Voucher;
+    return c == kPoints ? Pay::Points : Pay::Zenny;
 }
 
 // ---------- names from the game ----------
@@ -246,6 +312,7 @@ const char* TextOf(bool ja, Problem p) {
         return In(ja, "it has the wrong number of ingredients for your canteen", "いまの食事場の食材の数と合いません");
     case Problem::Locked: return In(ja, "it has ingredients you have not unlocked", "まだ手に入れていない食材が入っています");
     case Problem::NotAMeal: return In(ja, "it is not a meal the canteen can make", "食事場で出せる料理ではありません");
+    case Problem::TooFew: return In(ja, "too few ingredients are left at the canteen", "食事場で使える食材が足りません");
     default: return In(ja, "it could not be compared with the canteen", "食事場の決まりと照らし合わせられませんでした");
     }
 }
@@ -291,13 +358,20 @@ bool OnlyBlanks(const char* text) {
     return true;
 }
 
-// the player's own text when there is one, with the numbers filled in
-void ChatWith(const char* own, const char* builtIn, const char* name, const Vouchers& v) {
+const char* Number(int n) { return n < 0 ? "?" : Say("%d", n); }
+
+// the player's own text when there is one, with the numbers filled in; paid = null: a line about no payment
+void ChatWith(const char* own, const char* builtIn, const char* name, const Vouchers& v, const char* paid = nullptr) {
     static Long text;
     text.Set(OnlyBlanks(own) ? builtIn : own);
     Replace(text, "{name}", CleanName(name).s);
-    Replace(text, "{gourmet}", v.gourmet < 0 ? "?" : Say("%d", v.gourmet));
-    Replace(text, "{voucher}", v.voucher < 0 ? "?" : Say("%d", v.voucher));
+    Replace(text, "{gourmet}", Number(v.gourmet));
+    Replace(text, "{voucher}", Number(v.voucher));
+    if (paid) {
+        Replace(text, "{paid}", paid);
+        Replace(text, "{zenny}", Number(Balance(kZenny)));
+        Replace(text, "{points}", Number(Balance(kPoints)));
+    }
     Chat(text.s);
 }
 
@@ -400,11 +474,13 @@ enum class Why {
     MealActive,                          // nothing to do
     // a reminder at most (FirstTown = not back from a quest, and no meal is due after loading)
     AutoOff, FirstTown, StoppedForSession, NothingChosen, VoucherInUse, NoVoucher, CannotOrder, NoChat,
+    NoPrice, PartyVoucher, Closed, NotEnough,            // the same, only for a meal without a voucher
     NotReadable, StageChanging, Saving, PlayerUnclear,   // may pass
 };
 constexpr const char* kStepNames[] = {"Eat", "Wait", "Remind", "Nothing"};
 constexpr const char* kWhyNames[] = {"Ready", "MealActive", "AutoOff", "FirstTown", "StoppedForSession", "NothingChosen", "VoucherInUse", "NoVoucher",
-                                     "CannotOrder", "NoChat", "NotReadable", "StageChanging", "Saving", "PlayerUnclear"};
+                                     "CannotOrder", "NoChat", "NoPrice", "PartyVoucher", "Closed", "NotEnough", "NotReadable", "StageChanging",
+                                     "Saving", "PlayerUnclear"};
 constexpr const char* kFromNames[] = {"Quest", "Title", "Unknown"};
 
 struct Facts {
@@ -418,6 +494,12 @@ struct Facts {
     bool hasMeal = false;
     Problem order = Problem::None;
     bool playerFound = false;            // the player's own place in the hunter list
+    Pay pay = Pay::Voucher;
+    // only for a meal without a voucher
+    bool canPay = false;                 // the game's two functions were found, and price and balance make sense
+    int voucherState = 0;                // at the canteen, 0 = none in use
+    bool open = false;                   // the canteen
+    int price = -1, balance = -1;        // in the chosen currency
 };
 struct Decision { Step step; Why why; };
 Decision Decide(const Facts& f) {
@@ -429,9 +511,17 @@ Decision Decide(const Facts& f) {
     if (f.stopped) return {Step::Remind, Why::StoppedForSession};
     if (!f.stateReadable || f.vouchers < 0) return {Step::Wait, Why::NotReadable};
     if (!f.hasMeal) return {Step::Remind, Why::NothingChosen};
-    if (f.ownVoucher) return {Step::Remind, Why::VoucherInUse};
-    if (f.vouchers == 0) return {Step::Remind, Why::NoVoucher};
-    if (f.order != Problem::None) return {Step::Remind, Why::CannotOrder};
+    if (f.pay != Pay::Voucher) {
+        if (!f.canPay) return {Step::Remind, Why::NoPrice};
+        if (f.voucherState != 0) return {Step::Remind, f.ownVoucher ? Why::VoucherInUse : Why::PartyVoucher};
+        if (!f.open) return {Step::Remind, Why::Closed};
+        if (f.order != Problem::None) return {Step::Remind, Why::CannotOrder};
+        if (f.balance < f.price) return {Step::Remind, Why::NotEnough};
+    } else {
+        if (f.ownVoucher) return {Step::Remind, Why::VoucherInUse};
+        if (f.vouchers == 0) return {Step::Remind, Why::NoVoucher};
+        if (f.order != Problem::None) return {Step::Remind, Why::CannotOrder};
+    }
     if (!f.playerFound) return {Step::Wait, Why::PlayerUnclear};
     if (!f.chatWorks) return {Step::Remind, Why::NoChat};
     if (f.saving) return {Step::Wait, Why::Saving};
@@ -450,12 +540,25 @@ bool TablesReady() {                     // read once; false while the game has 
     return gTablesRead;
 }
 
+struct Order {
+    Key key;
+    Name name;
+    Problem problem = Problem::NotServed;
+    Foods foods;
+    Meal meal;
+    int fixedSkills = 0;                 // how many of the skills are certain, -1 = all of them
+    bool fallback = false;               // nothing was chosen
+    int row = -1;                        // the line of the menu it was worked out with, -1 = none
+    bool mixed = false;                  // not the ingredients the canteen puts into that line
+    bool festival = false;               // the festival dish: it uses up nothing
+};
+
 constexpr int kOrderMeal = 0xA8, kOrderSize = 0xF8;      // the canteen's order; the meal is a part of it
 bool gDiffers;
 
 // Lets the game work out its whole menu into memory of our own and compares it with canteen.h. The three functions only read the game's data; they
-// write into the two blocks given to them. null = everything is the same.
-const char* SelfCheck() {
+// write into the two blocks given to them. own = an order that must be the same as well. null = everything is the same.
+const char* SelfCheck(const Order* own = nullptr) {
     constexpr int kPlaces = 0x4588, kPerCategory = 0x45A4;
     alignas(16) static u8 gui[0x4800];
     alignas(16) static struct { u64 dish; i32 foods[6]; u8 other0[0x78]; u32 seed; i32 tier, fresh; u8 other1[0x15C]; } order;
@@ -479,16 +582,25 @@ const char* SelfCheck() {
     const auto pickFoods = reinterpret_cast<void (*)(void*, void*)>(gGame.pickFoods);
     const auto cook = reinterpret_cast<void (*)(void*)>(gGame.cook);
     u8* const bytes = reinterpret_cast<u8*>(&order);
-
-    gDiffers = true;
-    for (int i = 0; i < t.rowCount; ++i) {
-        const Served* const mine = menu.Row(i);
+    const auto choose = [&](int row, u32 seed) {
         std::memset(&order, 0, sizeof order);
         std::fill(order.foods, order.foods + 6, -1);
         std::memset(bytes + kOrderMeal + 0x1C, 0xFF, 12);        // no skills, the hunter's and the Palico's
         std::memset(bytes + 0xE8, 0xFF, 12);
-        order.seed = mine ? mine->seed : SeedsOf(s.daySeed).of[0];
-        const bool served = chooseSize(gui, &order, t.rows[i].address) == 1;
+        order.seed = seed;
+        return chooseSize(gui, &order, t.rows[row].address) == 1;
+    };
+    const auto cooked = [&] {
+        cook(&order);
+        Meal meal;
+        std::memcpy(&meal, bytes + kOrderMeal + 8, sizeof meal);
+        return meal;
+    };
+
+    gDiffers = true;
+    for (int i = 0; i < t.rowCount; ++i) {
+        const Served* const mine = menu.Row(i);
+        const bool served = choose(i, mine ? mine->seed : SeedsOf(s.daySeed).of[0]);
         if (served != (mine != nullptr)) return Say("dish %d is %son the menu", i, served ? "" : "not ");
         if (!served) continue;
         if (order.dish != t.rows[i].list + static_cast<unsigned>(mine->size) * sizeof(Dish)) return Say("dish %d has another size", i);
@@ -499,16 +611,28 @@ const char* SelfCheck() {
         if (foods != mine->foods) return Say("dish %d has the ingredients %s, not %s", i, TextOf(foods), TextOf(mine->foods));
         const auto unknown = [&](i32 f) { return f < -1 || f >= t.foodCount; };
         if (std::any_of(foods.of, foods.of + 6, unknown)) return Say("dish %d has an unknown ingredient", i);
-        cook(&order);
-        Meal meal;
-        std::memcpy(&meal, bytes + kOrderMeal + 8, sizeof meal);
+        Meal meal = cooked();
         if (meal != mine->cooked.meal || order.tier != mine->cooked.tier || order.fresh != mine->cooked.fresh)
             return Say("dish %d gives %s, not %s", i, TextOf(meal), TextOf(mine->cooked.meal));
+        if (!own || own->row != i) continue;
+        if (own->mixed) {
+            choose(i, mine->seed);
+            std::copy(own->foods.of, own->foods.of + 6, order.foods);
+            meal = cooked();
+        }
+        if (meal != own->meal) return Say("the ingredients %s give %s, not %s", TextOf(own->foods), TextOf(meal), TextOf(own->meal));
     }
     gDiffers = false;
+    if (own && !menu.Row(own->row)) return "the meal is not on the menu";
     Detail("  %d dishes compared (level %d, voucher state %d, festival %d, stage %d, skills of the day %d,%d,%d)", menu.n, s.level, s.voucher,
            s.festival, stage, s.daily[0], s.daily[1], s.daily[2]);
     return nullptr;
+}
+
+void RulesDiffer(const char* problem) {
+    gRules = Rules::Different;
+    Log("the canteen does not work as expected (%s); set meals, My Sets and your own meals are off, meals eaten before still work with a Gourmet "
+        "Voucher", problem);
 }
 
 int gRulesTries;
@@ -525,42 +649,50 @@ bool RulesDecided() {                    // false = try again in a moment
         return true;
     }
     if (gRulesTries < 3) return false;
-    if (gDiffers) {
-        gRules = Rules::Different;
-        Log("the canteen does not work as expected (%s); set meals, My Sets and your own meals are off, meals eaten before still work", problem);
-    }
+    if (gDiffers) RulesDiffer(problem);
     return true;                         // when it could only not be read, the next arrival tries again
 }
 
 // ---------- which meal ----------
-struct Order {
-    Key key;
-    Name name;
-    Problem problem = Problem::NotServed;
-    Foods foods;
-    Meal meal;
-    int fixedSkills = 0;                 // how many of the skills are certain, -1 = all of them
-    bool fallback = false;               // nothing was chosen
-};
-
 bool IsSetMeal(const DishRow& row) { return row.Kind() != kMySet && row.Kind() != kChoose; }
 
-// "menu" is the one after paying with a Gourmet Voucher
-Order OrderFor(const Key& key, const Canteen& now, const Menu& menu) {
+// makes "o" an order of this line of the menu, as the canteen serves it
+void TakeServed(Order& o, const Served& dish, const Canteen& s, Pay pay) {
     const Tables& t = gTables;
-    const Canteen s = now.WithGourmet();
+    const int kind = t.rows[dish.row].Kind();
+    const auto has = [&](i32 f) { return pay != Pay::Voucher ? s.CanUse(f) : s.unlocked.Has(f); };    // else also the party's
+    o.row = dish.row;
+    o.festival = kind == kFestivalDish;
+    o.foods = Filled(dish.foods);
+    o.meal = dish.cooked.meal;
+    o.fixedSkills = dish.cooked.fixedSkills;
+    if (!o.foods.n) o.problem = Problem::PlacesEmpty;
+    else if (kind == kFestivalDish) o.problem = Problem::None;
+    else if (kind == kMySet) o.problem = CanOrder(t, s, dish.foods);
+    else o.problem = std::all_of(o.foods.of, o.foods.of + o.foods.n, has) ? Problem::None : Problem::Locked;
+    if (pay != Pay::Voucher && !EnoughFoods(s)) o.problem = Problem::TooFew;
+}
+
+// s = the canteen as this meal finds it: after paying with a Gourmet Voucher, or as it is now without one. "menu" is the one of s
+Order OrderFor(const Key& key, const Canteen& s, Pay pay, const Menu& menu) {
+    const Tables& t = gTables;
     Order o;
     o.key = key;
     o.name.Set("?");
     if (IsEaten(key) || IsOwn(key)) {
         const SavedMeal* const m = gBook.list.Find(key);
-        const bool own = IsOwn(key);
-        if (own && gRules != Rules::Same) o.problem = Problem::NotChecked;
+        const bool cook = IsOwn(key) || pay != Pay::Voucher;       // a meal eaten before comes as it was, but only with a Gourmet Voucher
+        if (cook && gRules != Rules::Same) o.problem = Problem::NotChecked;
         if (!m) return o;
         o.name.Set(NameOf(*m));
         o.foods = m->foods;
-        if (own) {
+        const DishRow* const row = m->dish >= 0 && m->dish < t.rowCount ? &t.rows[m->dish] : nullptr;
+        if (cook) {
             if (gRules != Rules::Same) return o;
+            if (IsEaten(key) && row && IsSetMeal(*row)) {        // the same set meal, with the ingredients of today
+                if (const Served* const dish = menu.Row(m->dish)) TakeServed(o, *dish, s, pay);
+                return o;
+            }
             o.problem = CanOrder(t, s, o.foods);
             if (o.problem == Problem::NotAMeal) return o;
             const Served* const choose = menu.Kind(t, kChoose);
@@ -571,11 +703,13 @@ Order OrderFor(const Key& key, const Canteen& now, const Menu& menu) {
             const Cooked cooked = Cook(t, s, kChoose, o.foods, choose->seed);
             o.meal = cooked.meal;
             o.fixedSkills = cooked.fixedSkills;
+            o.row = choose->row;
+            o.mixed = true;
+            if (pay != Pay::Voucher && !EnoughFoods(s)) o.problem = Problem::TooFew;
             return o;
         }
         o.meal = m->result;
         o.fixedSkills = -1;
-        const DishRow* const row = m->dish >= 0 && m->dish < t.rowCount ? &t.rows[m->dish] : nullptr;
         bool served = row && row->Kind() == kFestivalDish && s.festival == row->Param();
         for (int i = 0; i < o.foods.n && served; ++i) {
             const i32* const list = t.festival[row->Param()];
@@ -597,14 +731,7 @@ Order OrderFor(const Key& key, const Canteen& now, const Menu& menu) {
     const Served* const dish = menu.Row(line);
     if (mySet && s.mySetNames[number].n) o.name = s.mySetNames[number];
     else o.name.Set(DishName(row.sizes[dish ? dish->size : row.n - 1]));
-    if (gRules != Rules::Same || !dish) return o;
-    o.foods = Filled(dish->foods);
-    o.meal = dish->cooked.meal;
-    o.fixedSkills = dish->cooked.fixedSkills;
-    if (!o.foods.n) o.problem = Problem::PlacesEmpty;
-    else if (row.Kind() == kFestivalDish) o.problem = Problem::None;
-    else if (mySet) o.problem = CanOrder(t, s, dish->foods);
-    else o.problem = std::all_of(o.foods.of, o.foods.of + o.foods.n, [&](i32 f) { return s.unlocked.Has(f); }) ? Problem::None : Problem::Locked;
+    if (gRules == Rules::Same && dish) TakeServed(o, *dish, s, pay);
     return o;
 }
 
@@ -615,16 +742,16 @@ Key SetKey(const char* kind, int number) {
 }
 
 // The meal to eat: the ticked one; with nothing ticked, the last one eaten by hand that can be ordered now; else a set meal of the canteen, the
-// attack one if it is served. false = there is nothing to eat.
-bool NextMeal(const Canteen& now, const Menu& menu, Order& next) {
+// attack one if it is served. false = there is nothing to eat. s, pay, menu: as for OrderFor
+bool NextMeal(const Canteen& s, Pay pay, const Menu& menu, Order& next) {
     if (!gBook.open) return false;
     if (gBook.list.ticked.n) {
-        next = OrderFor(gBook.list.ticked, now, menu);
+        next = OrderFor(gBook.list.ticked, s, pay, menu);
         return true;
     }
     bool any = false;
     const auto possible = [&](const Key& id) {
-        const Order o = OrderFor(id, now, menu);
+        const Order o = OrderFor(id, s, pay, menu);
         if (!any || o.problem == Problem::None) next = o;
         any = true;
         return o.problem == Problem::None;
@@ -637,11 +764,13 @@ bool NextMeal(const Canteen& now, const Menu& menu, Order& next) {
         const Key& id = list.of[newest[i]].id;
         if (IsEaten(id) && !id.Is(list.lastEaten.s) && possible(id)) return true;
     }
+    // nothing is paid, and the canteen not closed, for a new hunter who has not used it yet
+    if (pay != Pay::Voucher && !any && !s.visited) return false;
     for (int attack = 1; attack >= 0; --attack) {
         for (int i = 0; i < gTables.rowCount; ++i) {
             const DishRow& row = gTables.rows[i];
             if (!IsSetMeal(row) || row.Kind() == kFestivalDish || (row.Kind() == kBlock && row.Param() == 0) != (attack == 1)) continue;
-            Order o = OrderFor(SetKey("set:", i), now, menu);
+            Order o = OrderFor(SetKey("set:", i), s, pay, menu);
             if (o.problem != Problem::None) continue;
             o.fallback = true;
             next = o;
@@ -661,10 +790,16 @@ struct HandMeal {
     Meal meal;
     u8 order[kOrderSize] = {};
     bool hasOrder = false, hasState = false;
-    Canteen state;
+    Canteen state;                       // before the order: it is paid for and the canteen closed after this
+    int balance[2] = {-1, -1}, timesEaten = -1;
     int stage = -1;
     SYSTEMTIME at = {};
 };
+int TimesEaten() {                       // counted by the canteen since the last quest, -1 = cannot be read
+    const u64 canteen = CanteenObject();
+    i32 v;
+    return canteen && Read(canteen + 0xE0, v) ? v : -1;
+}
 HandMeal gHandQueue[20];
 int gHandQueued;
 SRWLOCK gHandLock = SRWLOCK_INIT;
@@ -680,6 +815,8 @@ void SeeMeal(u64 hunters, u64 key, u64 meal) {
     GetLocalTime(&seen.at);
     seen.hasOrder = In(meal - kOrderMeal, seen.order);
     seen.hasState = !ReadCanteen(SaveData(), seen.stage, seen.state);
+    for (const Currency c : {kZenny, kPoints}) seen.balance[c] = Balance(c);
+    seen.timesEaten = TimesEaten();
     AcquireSRWLockExclusive(&gHandLock);
     if (gHandQueued < static_cast<int>(std::size(gHandQueue))) gHandQueue[gHandQueued++] = seen;
     ReleaseSRWLockExclusive(&gHandLock);
@@ -719,6 +856,18 @@ const char* Compare(const HandMeal& e, const CanteenOrder& order) {
     return mine == e.meal ? Say("the calculation gives the SAME, %s", seed) : Say("the calculation gives %s: DIFFERENT, %s", TextOf(mine), seed);
 }
 
+const char* TextOf(const Bits& b) { return Say("%08X,%08X,%08X,%08X", b.w[0], b.w[1], b.w[2], b.w[3]); }
+
+// for the log: what the counter itself did after it gave the meal, to be compared with the lines of a meal that this mod paid for
+void DetailHandOrder(const HandMeal& e) {
+    static Canteen now;
+    if (!gDetail || !e.hasState || ReadCanteen(SaveData(), Stage(), now)) return;
+    Detail("HAND ORDER: zenny %d -> %d, game price %d, research points %d -> %d, game price %d, times eaten %d -> %d, "
+           "used %s -> %s, voucher state %d -> %d, open %d -> %d", e.balance[kZenny], Balance(kZenny), MealPrice(kZenny),
+           e.balance[kPoints], Balance(kPoints), MealPrice(kPoints), e.timesEaten, TimesEaten(), TextOf(e.state.used), TextOf(now.used),
+           e.state.voucher, now.voucher, e.state.open, now.open);
+}
+
 void Learn(const HandMeal& e) {
     ++gHandMeals;
     CanteenOrder order;
@@ -727,12 +876,16 @@ void Learn(const HandMeal& e) {
     const char* no = !gBook.open ? "no save slot" : e.meal.Empty() ? "it gives nothing" : !known ? "it is not an order of the canteen" : nullptr;
     // without a voucher the canteen can put the same ingredient in twice when only a few are unlocked; such a meal is not repeated
     if (!no && e.hasState && CanRepeat(gTables, e.state, foods, true, e.meal) == Problem::NotAMeal) no = "it is not a meal that can be repeated";
-    if (no) return Detail("HAND MEAL %d at stage %d: ingredients %s: %s; not remembered (%s)", gHandMeals, e.stage, known ? TextOf(order.foods) : "?",
-                          TextOf(e.meal), no);
+    if (no) {
+        Detail("HAND MEAL %d at stage %d: ingredients %s: %s; not remembered (%s)", gHandMeals, e.stage, known ? TextOf(order.foods) : "?",
+               TextOf(e.meal), no);
+        return DetailHandOrder(e);
+    }
     const DishRow& row = gTables.rows[order.row];
     if (gDetail)
         Detail("HAND MEAL %d at stage %d: dish %d, ingredients %s, voucher state %d: %s; %s", gHandMeals, e.stage, order.row, TextOf(order.foods),
                e.hasState ? e.state.voucher : -1, TextOf(e.meal), Compare(e, order));
+    DetailHandOrder(e);
 
     const char* name = DishName(row.sizes[order.size]);
     if (row.Kind() == kChoose) name = "";                // named after what it gives
@@ -744,12 +897,22 @@ void Learn(const HandMeal& e) {
     gMealsChangedAt = gNow;
     gNextScreen = 0;
     Detail("remembered as %s", m->id.s);
-    // nothing is promised for a meal with ingredients that only the party brought
-    const bool again = !e.hasState || CanRepeat(gTables, e.state.WithGourmet(false), m->foods, false, e.meal) == Problem::None;
+    // nothing is promised for a meal with ingredients that only the party brought, nor when it could not be paid for
+    const Pay pay = PayFor(CountVouchers().gourmet);
+    const Currency currency = Chosen();
+    const auto unlocked = [&](i32 f) { return e.state.unlocked.Has(f); };
+    const bool again = pay != Pay::Voucher ? gPay[currency].add && (!e.hasState || std::all_of(m->foods.of, m->foods.of + m->foods.n, unlocked))
+                             : !e.hasState || CanRepeat(gTables, e.state.WithGourmet(false), m->foods, false, e.meal) == Problem::None;
     if (!again || !gAutoEat.On() || gStopped || gBook.list.ticked.n || m->id.Is(lastBefore.s)) return;
     const Name shown = CleanName(NameOf(*m));
-    Chat(Ja() ? Say("%sこれからはクエストのあと、「%s」を自動で食べます（毎回、高級お食事券を 1 枚使います）", Tag(), shown.s)
-              : Say("%s\"%s\" will be eaten automatically after every quest (1 Gourmet Voucher each time)", Tag(), shown.s));
+    const bool ja = Ja();
+    const char* const money = ja ? kCurrencyJa[currency] : kMoney[currency];
+    const char* const cost = gPayWith.I() == kAlwaysPay ? Say(In(ja, "paid with %s each time", "毎回、%sで払います"), money)
+        : gPayWith.I() == kVouchersFirst && gPay[currency].add ? Say(In(ja, "1 Gourmet Voucher each time, or %s when you have none",
+                                                                       "毎回、高級お食事券を 1 枚使います。なければ%sで払います"), money)
+        : In(ja, "1 Gourmet Voucher each time", "毎回、高級お食事券を 1 枚使います");
+    Chat(ja ? Say("%sこれからはクエストのあと、「%s」を自動で食べます（%s）", Tag(), shown.s, cost)
+            : Say("%s\"%s\" will be eaten automatically after every quest (%s)", Tag(), shown.s, cost));
 }
 
 void LearnStep() {
@@ -773,7 +936,7 @@ void TellSetMeal(const char* name) {     // once per save: which meal is used wh
                     shown.s));
 }
 
-void Remind(Why why, From from, const Order* order, const Vouchers& v) {
+void Remind(Why why, From from, const Order* order, const Vouchers& v, const Facts& f = {}) {
     if (!gNotify.On() || (from != From::Quest && !gNotifyFirst.On())) return;
     const bool ja = Ja();
     ++gReminders;
@@ -799,6 +962,22 @@ void Remind(Why why, From from, const Order* order, const Vouchers& v) {
         more = In(ja, "You have already used a voucher at the canteen, so nothing is eaten automatically",
                   "食事場でお食事券を使ってあるので、自動では食べません");
         break;
+    case Why::PartyVoucher:
+        more = In(ja, "A party member's voucher is active, so nothing was eaten automatically. Order at the canteen: it is free now",
+                  "仲間のお食事券が使われているので、自動では食べませんでした。いまは食事場で頼むと無料です");
+        break;
+    case Why::Closed:
+        more = In(ja, "The canteen is closed right now, so nothing was eaten. It opens again after your next quest",
+                  "食事場がいま閉まっているので、食べませんでした。次のクエストのあとに開きます");
+        break;
+    case Why::NotEnough:
+        more = Say(In(ja, "Not enough %s, so nothing was eaten: a meal costs %d, you have %d",
+                      "%sが足りないので、食べませんでした（代金 %d、いま %d）"), MoneyIn(ja, f.pay), f.price, f.balance);
+        break;
+    case Why::NoPrice:
+        more = Say(In(ja, "Paying with %s does not work right now, so nothing was eaten", "いまは%sで払えないので、食べませんでした"),
+                   MoneyIn(ja, f.pay));
+        break;
     case Why::Saving: case Why::PlayerUnclear: case Why::NotReadable:
         more = In(ja, "It could not be eaten automatically this time", "いまは自動で食べられませんでした");
         break;
@@ -818,6 +997,11 @@ struct Unpaid {
     int slot = -1, empty = 0;
     double next = 0, giveUp = 0;
     Text<48> waiting;
+    // settled when it was eaten; what is changed in the second before the payment does not count
+    Pay pay = Pay::Voucher;
+    int price = 0;
+    Foods foods;
+    bool festival = false;
 };
 Unpaid gUnpaid;
 Meal gLastPaid;
@@ -848,7 +1032,7 @@ void GivePalicoMeal(u8* room, const Meal& m) {
     reinterpret_cast<void (*)(u64, void*)>(gGame.setPalicoMeal)(palicos, room);
 }
 
-void GiveMeal(From from, const Order& order, u64 hunters, u64 key, int gourmet) {
+void GiveMeal(const Facts& f, const Order& order, u64 hunters, u64 key) {
     alignas(16) static u8 room[0x40];
     std::memset(room, 0, sizeof room);
     reinterpret_cast<u64 (*)(void*)>(gGame.newMeal)(room);
@@ -856,7 +1040,7 @@ void GiveMeal(From from, const Order& order, u64 hunters, u64 key, int gourmet) 
     std::memcpy(&type, room, sizeof type);
     if (!InExe(type)) return StopEating("the game's empty meal is not as expected");
     std::memcpy(room + 8, &order.meal, sizeof order.meal);
-    if (from == From::Title) gStartMealDone = true;
+    if (f.from == From::Title) gStartMealDone = true;
     gEatenByHand = false;
     gApplying = GetCurrentThreadId();
     reinterpret_cast<SetMealFn>(gGame.setMeal)(hunters, key, reinterpret_cast<u64>(room), 1);
@@ -868,12 +1052,74 @@ void GiveMeal(From from, const Order& order, u64 hunters, u64 key, int gourmet) 
     gUnpaid.fallback = order.fallback;
     gUnpaid.meal = order.meal;
     gUnpaid.name = order.name;
-    gUnpaid.from = from;
+    gUnpaid.from = f.from;
     gUnpaid.slot = gBook.open ? gBook.slot : -1;
     gUnpaid.next = gNow + 1;
     gUnpaid.giveUp = gNow + 60;
+    gUnpaid.pay = f.pay;
+    gUnpaid.price = f.price;
+    gUnpaid.foods = order.foods;
+    gUnpaid.festival = order.festival;
     ++gAutoMeals;
-    Detail("GIVEN: %s, ingredients %s: %s; Gourmet Vouchers %d", order.key.s, TextOf(order.foods), TextOf(order.meal), gourmet);
+    Detail("GIVEN: %s, ingredients %s: %s; %s", order.key.s, TextOf(order.foods), TextOf(order.meal),
+           f.pay != Pay::Voucher ? Say("price %d, %s %d", f.price, MoneyIn(false, f.pay), f.balance) : Say("Gourmet Vouchers %d", f.vouchers));
+}
+
+// Closed as after a meal at the counter; the game opens the canteen again by itself after the next quest.
+const char* CloseCanteen(u64 canteen) {
+    reinterpret_cast<void (*)(u64, u8)>(gGame.setCanteenOpen)(canteen, 0);
+    u8 open;
+    return !Read(canteen + 0xE8, open) ? "not readable" : open ? "NO" : "yes";
+}
+
+// What the counter does after an order without a voucher: the ingredients are used up until the next quest is over, the meal is counted, and the
+// canteen closes.
+void FinishOrder(const Foods& foods, bool festival) {
+    const u64 canteen = CanteenObject();
+    if (!canteen) return Detail("canteen after the meal: not there");
+    Bits before, used;
+    const int times = TimesEaten();
+    if (Read(canteen + 0xF8, before) && !festival) {
+        used = before;
+        for (int i = 0; i < foods.n; ++i) if (const i32 id = foods.of[i]; id >= 0 && id < 128) used.w[id >> 5] |= 1u << (id & 31);
+        Write(canteen + 0xF8, used);
+    }
+    if (times >= 0) Write(canteen + 0xE0, times + 1);
+    const char* const closed = CloseCanteen(canteen);
+    if (!gDetail) return;
+    if (!Read(canteen + 0xF8, used)) used = {};
+    Detail("canteen after the meal: closed %s, times eaten %d -> %d, used %s -> %s", closed, times, TimesEaten(), TextOf(before), TextOf(used));
+}
+
+// before = the balance right now. The meal is already off the list of unpaid ones.
+void PayPrice(const Unpaid& u, int before) {
+    const bool ja = Ja();
+    const Currency c = Of(u.pay);
+    const char *const money = MoneyIn(ja, u.pay), *const name = MoneyIn(false, u.pay);
+    // the game's function would take what is there and leave 0
+    if (before < u.price) return StopEating(Say("the %s were gone before the meal was paid for", name));
+    if (u.price > 0) reinterpret_cast<void (*)(u64, int)>(gPay[c].add)(SaveData(), -u.price);
+    const int after = Balance(c);
+    const bool right = after == before - u.price;
+    ++gPaidMeals[c];
+    gPaidSum[c] += before - std::max(after, 0);
+    gLastPaid = u.meal;
+    Detail("PAID: %s %d -> %d (%d)%s", name, before, after, u.price, right ? "" : Say("  (NOT %d less)", u.price));
+    FinishOrder(u.foods, u.festival);
+
+    if (right) {
+        // a text of the player's own may say that a voucher was used, so it must show that it knows about this way to pay
+        const char* const left = c == kPoints ? "{points}" : "{zenny}";
+        const char* const own = std::strstr(gSayEaten, "{paid}") || std::strstr(gSayEaten, left) ? gSayEaten : "";
+        ChatWith(own, Say(In(ja, "%sAte \"{name}\" automatically. Paid {paid}, %s left",
+                             "%s{name} を自動で食べました。代金 {paid}を払いました（残り %s %s）"), Tag(), left, money), u.name.s, CountVouchers(),
+                 Say("%d %s", u.price, money));
+        if (u.fallback) TellSetMeal(u.name.s);
+        return;
+    }
+    Chat(ja ? Say("%s自動で食べましたが、%sが %d から %d になりました（%d 減るはずでした）", Tag(), money, before, after, u.price)
+            : Say("%sAte automatically, but your %s went from %d to %d instead of %d less", Tag(), money, before, after, u.price));
+    StopEating(Say("the %s went from %d to %d instead of %d less", name, before, after, u.price));
 }
 
 void PayStep() {
@@ -905,8 +1151,11 @@ void PayStep() {
         }
     }
     if (!wait && Saving()) wait = "the game is saving";
-    const Vouchers before = wait ? Vouchers{} : CountVouchers();
-    if (!wait && before.gourmet < 0) wait = "the vouchers cannot be counted";
+    const bool voucher = u.pay == Pay::Voucher;
+    const Vouchers before = wait || !voucher ? Vouchers{} : CountVouchers();
+    const int balance = wait || voucher ? -1 : Balance(Of(u.pay));
+    if (!wait && voucher && before.gourmet < 0) wait = "the vouchers cannot be counted";
+    if (!wait && !voucher && balance < 0) wait = u.pay == Pay::Points ? "the research points cannot be read" : "the zenny cannot be read";
     if (wait) {
         if (!u.waiting.Is(wait)) Detail("payment waits: %s", wait);
         u.waiting.Set(wait);
@@ -916,6 +1165,7 @@ void PayStep() {
     }
 
     u.there = false;                     // from here on it is paid for or not, but never again
+    if (!voucher) return PayPrice(u, balance);
     if (before.gourmet == 0) return StopEating("the Gourmet Vouchers were gone before the meal was paid for");
     reinterpret_cast<u64 (*)(int, int, int, int)>(gGame.useItem)(kGourmetVoucher, 1, 0, 1);
     const Vouchers after = CountVouchers();
@@ -925,15 +1175,14 @@ void PayStep() {
     gLastPaid = u.meal;
     Detail("PAID: Gourmet Vouchers %d -> %d%s", before.gourmet, after.gourmet, right ? "" : "  (NOT one less)");
 
-    // closed as after a meal at the counter; the game opens the canteen again by itself after the next quest
     if (const u64 canteen = CanteenObject()) {
-        reinterpret_cast<void (*)(u64, u8)>(gGame.setCanteenOpen)(canteen, 0);
-        u8 open;
-        Detail("canteen closed as after a meal: %s", !Read(canteen + 0xE8, open) ? "not readable" : open ? "NO" : "yes");
+        const char* const closed = CloseCanteen(canteen);
+        Detail("canteen closed as after a meal: %s", closed);
     }
     if (right) {
         ChatWith(gSayEaten, Say("%s%s", Tag(), In(Ja(), "Ate \"{name}\" automatically. 1 Gourmet Voucher used, {gourmet} left",
-                                                  "「{name}」を自動で食べました。高級お食事券を 1 枚使いました（残り {gourmet} 枚）")), u.name.s, after);
+                                                  "「{name}」を自動で食べました。高級お食事券を 1 枚使いました（残り {gourmet} 枚）")), u.name.s, after,
+                 In(Ja(), "1 Gourmet Voucher", "高級お食事券 1 枚"));
         if (u.fallback) TellSetMeal(u.name.s);
         return;
     }
@@ -951,8 +1200,15 @@ struct Arrival {
 };
 Arrival gArrival;
 
+// for the log: what counts for a meal without a voucher
+const char* TextOf(const Facts& f, const Canteen& s) {
+    return Say("pay=%s (PayWith=%d, Currency=%d), price=%d, zenny=%d, research points=%d, canteen open=%d, times eaten=%d, used=%s, "
+               "canteen used before=%d", f.pay == Pay::Voucher ? "voucher" : MoneyIn(false, f.pay), gPayWith.I(), gCurrency.I(), f.price,
+               Balance(kZenny), Balance(kPoints), f.open, TimesEaten(), TextOf(s.used), s.visited);
+}
+
 void ArrivalStep() {
-    static Canteen state;
+    static Canteen state, atMeal;        // as it is now; as the meal finds it
     static Menu menu;
     Arrival& r = gArrival;
     const bool late = gNow >= r.until;
@@ -970,14 +1226,24 @@ void ArrivalStep() {
     f.mealActive = f.mealReadable && !active.Empty();
     const Vouchers vouchers = CountVouchers();
     f.vouchers = vouchers.gourmet;
+    f.pay = PayFor(vouchers.gourmet);
+    const bool voucher = f.pay == Pay::Voucher;
     Order order;
     const bool tables = TablesReady();
     const char* const problem = ReadCanteen(SaveData(), Stage(), state);
     f.stateReadable = !problem && tables;
     if (f.stateReadable) {
         f.ownVoucher = state.voucher != 0 && gVoucherWatch.Own();
-        MakeMenu(gTables, state.WithGourmet(), menu);
-        f.hasMeal = NextMeal(state, menu, order);
+        f.voucherState = state.voucher;
+        f.open = state.open;
+        if (!voucher) {
+            f.price = MealPrice(Of(f.pay));
+            f.balance = Balance(Of(f.pay));
+        }
+        f.canPay = gPay[Of(f.pay)].add && f.price >= 0 && f.balance >= 0;
+        atMeal = voucher ? state.WithGourmet() : state;
+        MakeMenu(gTables, atMeal, menu);
+        f.hasMeal = NextMeal(atMeal, f.pay, menu, order);
         f.order = f.hasMeal ? order.problem : Problem::None;
     }
     u64 hunters = 0, key = 0;
@@ -990,18 +1256,28 @@ void ArrivalStep() {
         return;
     }
     r.there = false;
+    if (d.step == Step::Eat && !voucher) {      // what is given now comes from canteen.h alone, so it is compared with the game every time
+        const char* const wrong = SelfCheck(&order);
+        Detail("check before a meal without a voucher: %s%s", wrong ? wrong : "every dish is the same as in the game",
+               order.mixed && !wrong ? ", own ingredients too" : "");
+        if (wrong) {
+            if (gDiffers) RulesDiffer(wrong);
+            f.order = order.problem = Problem::NotChecked;
+            d = {Step::Remind, Why::CannotOrder};
+        }
+    }
     if (gDetail)
         Detail("ARRIVAL %d: %s (%s) after %.1f s; from=%s, meal now=%s, Gourmet Vouchers=%d, Vouchers=%d, voucher in use=%d%s, to eat=%s%s "
-               "(%s; ingredients %s), own place found=%d, saving=%d", gArrivals, kStepNames[static_cast<int>(d.step)],
+               "(%s; ingredients %s), own place found=%d, saving=%d, %s", gArrivals, kStepNames[static_cast<int>(d.step)],
                kWhyNames[static_cast<int>(d.why)], gNow - r.since, kFromNames[static_cast<int>(f.from)],
                !f.mealReadable ? "not readable" : f.mealActive ? TextOf(active) : "none", vouchers.gourmet, vouchers.voucher,
                f.stateReadable ? state.voucher : -1, f.ownVoucher ? " (own)" : "", f.hasMeal ? order.key.s : "nothing",
                order.fallback ? " (nothing chosen)" : "", f.order == Problem::None ? "possible" : TextOf(false, f.order), TextOf(order.foods),
-               f.playerFound, f.saving);
-    if (d.step == Step::Eat) return GiveMeal(r.from, order, hunters, key, vouchers.gourmet);
+               f.playerFound, f.saving, f.stateReadable ? TextOf(f, state) : "?");
+    if (d.step == Step::Eat) return GiveMeal(f, order, hunters, key);
     if (d.step == Step::Nothing || !f.mealReadable || f.mealActive) return;
     if (d.why == Why::FirstTown && f.stateReadable && !f.hasMeal) d.why = Why::NothingChosen;
-    Remind(d.why, r.from, f.hasMeal ? &order : nullptr, vouchers);
+    Remind(d.why, r.from, f.hasMeal ? &order : nullptr, vouchers, f);
 }
 
 // ---------- the list of meals ----------
@@ -1031,7 +1307,7 @@ void OpenBook(int slot) {                // -1 = none
 
 void StartOver(const char* why) {
     Detail("%s: starting over", why);
-    if (gUnpaid.there) Detail("NOTE: the last meal was not paid for yet; no voucher is used for it");
+    if (gUnpaid.there) Detail("NOTE: the last meal was not paid for yet; nothing is paid for it");
     gUnpaid.there = false;
     OpenBook(-1);
     gArrival.there = false;
@@ -1102,6 +1378,9 @@ struct Screen {
     Name next;
     const char* nextProblem = nullptr;
     int gourmet = 0, places = 0;
+    Pay pay = Pay::Voucher;
+    const char* payOff = nullptr;        // the currency that is wanted when the game's functions for it were not found
+    int price = -1, balance = -1;
     Lines eaten, sets, mySets, own;
     int groupCount = 0;
     u32 seed = 0;                        // of a meal that is put together
@@ -1129,9 +1408,9 @@ template <int N> void PutGives(Text<N>& to, bool ja, const Meal& m, int certain)
     if (m.health != 5) to.Add(ja ? "。体力 %d/5" : ". Health %d of 5", m.health);
 }
 
-void AddLine(Lines& to, const Key& key, bool keep, const Canteen& now, const Menu& menu) {
+void AddLine(Lines& to, const Key& key, bool keep, const Menu& menu) {
     const bool ja = Ja();
-    const Order o = OrderFor(key, now, menu);
+    const Order o = OrderFor(key, gScreen.canteen, gScreen.pay, menu);
     MealLine& l = gLines[to.from + to.n++];
     l.key = key;
     l.name = o.name;
@@ -1183,33 +1462,43 @@ void MakeScreen() {
         return;
     }
     d.gourmet = CountVouchers().gourmet;
+    d.pay = PayFor(d.gourmet);
+    const bool voucher = d.pay == Pay::Voucher;
+    const Currency currency = Chosen();
+    if (gPayWith.I() != kOnlyVouchers && !gPay[currency].add) d.payOff = ja ? kCurrencyJa[currency] : kMoney[currency];
+    if (!voucher) {
+        d.price = MealPrice(currency);
+        d.balance = Balance(currency);
+    }
     if (gRules == Rules::NotCompared)
         d.rulesNote = In(ja, "Go to a town once to pick set meals, My Sets and your own mixes.", "定食・マイセット・自分で組んだ料理は、一度町に入ると選べます。");
     if (gRules == Rules::Different)
-        d.rulesNote = In(ja, "Only meals you ate before can be used: the canteen does not work as expected.",
-                         "食事場の動きが思ったものと違うので、前に食べた食事だけが使えます。");
+        d.rulesNote = !voucher ? In(ja, "Nothing is eaten without a Gourmet Voucher: the canteen does not work as expected.",
+                                    "食事場の動きが思ったものと違うので、高級お食事券なしでは食べられません。")
+                            : In(ja, "Only meals you ate before can be used: the canteen does not work as expected.",
+                                 "食事場の動きが思ったものと違うので、前に食べた食事だけが使えます。");
 
     const Tables& t = gTables;
-    d.canteen = now.WithGourmet();
+    d.canteen = voucher ? now.WithGourmet() : now.NextTime();
     MakeMenu(t, d.canteen, menu);
     MealList& list = gBook.list;
     d.ticked = list.ticked;
     int order[MealList::kRoom];
     const int count = list.NewestFirst(order);
-    for (int i = 0; i < count; ++i) if (const SavedMeal& m = list.of[order[i]]; IsEaten(m.id)) AddLine(d.eaten, m.id, m.keep, now, menu);
+    for (int i = 0; i < count; ++i) if (const SavedMeal& m = list.of[order[i]]; IsEaten(m.id)) AddLine(d.eaten, m.id, m.keep, menu);
     d.own.from = d.eaten.n;
-    for (int i = 0; i < count; ++i) if (const SavedMeal& m = list.of[order[i]]; IsOwn(m.id)) AddLine(d.own, m.id, false, now, menu);
+    for (int i = 0; i < count; ++i) if (const SavedMeal& m = list.of[order[i]]; IsOwn(m.id)) AddLine(d.own, m.id, false, menu);
     d.sets.from = d.own.from + d.own.n;
     for (int i = 0; i < t.rowCount; ++i) {
         const DishRow& row = t.rows[i];
         const Key key = SetKey("set:", i);
         if (!IsSetMeal(row) || (row.Kind() == kFestivalDish && row.Param() != d.canteen.festival && !d.ticked.Is(key.s))) continue;
-        AddLine(d.sets, key, false, now, menu);
+        AddLine(d.sets, key, false, menu);
     }
     d.mySets.from = d.sets.from + d.sets.n;
-    for (int i = 0; i < t.rowCount; ++i) if (t.rows[i].Kind() == kMySet) AddLine(d.mySets, SetKey("myset:", t.rows[i].Param()), false, now, menu);
+    for (int i = 0; i < t.rowCount; ++i) if (t.rows[i].Kind() == kMySet) AddLine(d.mySets, SetKey("myset:", t.rows[i].Param()), false, menu);
 
-    d.hasNext = NextMeal(now, menu, next);
+    d.hasNext = NextMeal(d.canteen, d.pay, menu, next);
     if (d.hasNext) d.next = next.name;
     if (d.hasNext && next.problem != Problem::None) d.nextProblem = TextOf(ja, next.problem);
 
@@ -1226,6 +1515,11 @@ void ForgetScreen() {
     gNextScreen = 0;
 }
 void ScreenStep() {
+    static int chosen = -1;
+    if (const int now = gPayWith.I() * 2 + gCurrency.I(); chosen != now) {
+        chosen = now;
+        gNextScreen = 0;                 // the lines below the two choices follow them at once
+    }
     if (gNow < gNextScreen || gNow - gDrawnAt > 2) return;
     gNextScreen = gNow + 1;
     MakeScreen();
@@ -1384,8 +1678,10 @@ void DrawSection(const Ui& ui, const char* id, const char* title, const Lines& l
     ui.id(id);
     ui.indent();
     if (eaten) {
-        ui.note(lines.n ? Of(ui, "They always give the skills of the day you ate them.", "食べた日のスキルが、いつも付きます。")
-                        : Of(ui, "Every meal you eat by hand appears here.", "手で食べた食事が、ここに並びます。"));
+        ui.note(lines.n && gScreen.pay != Pay::Voucher ? Of(ui, "Without a Gourmet Voucher they are cooked again, so the skills can differ.",
+                                                          "高級お食事券なしでは作り直すので、スキルが変わることがあります。")
+                : lines.n ? Of(ui, "They always give the skills of the day you ate them.", "食べた日のスキルが、いつも付きます。")
+                          : Of(ui, "Every meal you eat by hand appears here.", "手で食べた食事が、ここに並びます。"));
         if (lines.n) ui.help(Of(ui, "Old meals drop out of the list unless you keep them with Edit.", "「直す」で「残す」を付けない古い食事は、一覧から消えます。"));
     }
     DrawList(ui, lines, eaten, own);
@@ -1406,6 +1702,8 @@ void DrawPage(const Ui& ui) {
     if (!gEnabled.On()) return;
     ui.row(&gSettings[sAutoEat]);
     ui.row(&gSettings[sEatOnStart]);
+    ui.row(&gSettings[sPayWith]);
+    ui.row(&gSettings[sCurrency]);
     ui.row(&gSettings[sNotify]);
     ui.gap();
     const Screen& d = gScreen;
@@ -1422,8 +1720,21 @@ void DrawPage(const Ui& ui) {
                 d.nextProblem ? Of(ui, ", but not now: ", "。いまは食べられません：") : "", d.nextProblem ? d.nextProblem : ""));
     ui.help(Of(ui, "Tick one meal. With nothing ticked, the last meal you ate by hand is eaten, or a set meal.",
                "1 つだけ選べます。何も選ばなければ、最後に手で食べた食事か、食事場の定食を食べます。"));
-    const char* const number = d.gourmet < 0 ? "?" : Say("%d", d.gourmet);
-    ui.note(Say(Of(ui, "Gourmet Vouchers: %s", "高級お食事券：%s 枚"), number));
+    if (d.pay != Pay::Voucher && !d.payOff) {
+        const char* const money = MoneyIn(ui.ja != 0, d.pay);
+        const char* const line = ui.ja
+            ? Say("高級お食事券：%s 枚。次の食事は %s %sです（いま %s）。", Number(d.gourmet), Number(d.price), money, Number(d.balance))
+            : Say("Gourmet Vouchers: %s. The next meal costs %s %s (you have %s).", Number(d.gourmet), Number(d.price), money, Number(d.balance));
+        if (d.balance < d.price) ui.warn(line);
+        else ui.note(line);
+        ui.note(Of(ui, "Without a Gourmet Voucher, health and skills depend on the fresh ingredients and change after every quest.",
+                   "高級お食事券なしでは、体力とスキルは新鮮な食材で決まり、クエストのたびに変わります。"));
+    } else {
+        ui.note(Say(Of(ui, "Gourmet Vouchers: %s", "高級お食事券：%s 枚"), Number(d.gourmet)));
+    }
+    if (d.payOff)
+        ui.warn(Say(Of(ui, "Paying with %s is off: the game's code is not as expected. Another mod may have changed it.",
+                       "ゲームの中身が思ったものと違うので、%sで払う働きは止まっています。ほかの MOD が変えているのかもしれません。"), d.payOff));
     if (d.rulesNote) ui.warn(d.rulesNote);
     ui.gap();
     DrawSection(ui, "eaten", Of(ui, "Meals you ate", "前に食べた食事"), d.eaten, true, false);
@@ -1448,6 +1759,10 @@ bool Start() {
     }
     gChatCode = GameCode(addr::kChatMessage, "chat line");
     if (!gChatCode) Log("messages cannot be shown in the chat, so no meal is eaten automatically");
+    for (const Currency c : {kZenny, kPoints}) {
+        if (const char* wrong = FindPayPlaces(c, gPay[c])) Log("paying with %s: OFF (%s)", kMoney[c], wrong);
+        else Detail("paying with %s: ready", kMoney[c]);
+    }
     gReady = true;
     return true;
 }
@@ -1462,13 +1777,14 @@ void Tick() {
         gTown.QuestStarted();
         Meal m;
         Detail("quest %d starts; meal: %s; the last automatic one was %s", gQuests.id, !ReadMeal(m) ? "not readable" : m.Empty() ? "none" : TextOf(m),
-               gPaid ? TextOf(gLastPaid) : "none");
+               gPaid + gPaidMeals[kZenny] + gPaidMeals[kPoints] ? TextOf(gLastPaid) : "none");
     }
     TitleStep();
     PayStep();                           // a meal already eaten is paid for even when the mod was just switched off
     if (!gOn) {
-        if (wasOn) Detail("switched off; arrivals %d, automatic meals %d, vouchers used %d, meals by hand %d, reminders %d, chat lines %d", gArrivals,
-                          gAutoMeals, gPaid, gHandMeals, gReminders, gChats);
+        if (wasOn) Detail("switched off; arrivals %d, automatic meals %d, vouchers used %d, zenny meals %d, zenny paid %d, points meals %d, "
+                          "points paid %d, meals by hand %d, reminders %d, chat lines %d", gArrivals, gAutoMeals, gPaid, gPaidMeals[kZenny],
+                          gPaidSum[kZenny], gPaidMeals[kPoints], gPaidSum[kPoints], gHandMeals, gReminders, gChats);
         wasOn = gArrival.there = false;
         return;
     }
@@ -1485,12 +1801,14 @@ void Stop() {                            // the hook only passes the calls on fr
     gReady = false;
     gOff.Clear();
     SaveMeals();
-    if (gUnpaid.there) Detail("stopped before the last meal was paid for: no voucher used for it");
+    if (gUnpaid.there) Detail("stopped before the last meal was paid for: nothing is paid for it");
 }
 
 }  // namespace
 
 const Mod lwy::kMod = {.name = "AutoMeal", .version = MOD_VERSION, .splDll = "AutoMeal.dll", .titleEn = "Auto Meal", .titleJa = "オート食事",
-                       .aboutEn = "Eats a canteen meal for you after every quest and when you start the game. Each meal costs one Gourmet Voucher.",
-                       .aboutJa = "クエストから帰ったときと、ゲームを始めたときに、代わりに食事をします。1 回ごとに、高級お食事券を 1 枚使います。",
+                       .aboutEn = "Eats a canteen meal for you after every quest and when you start the game. Pays with a Gourmet Voucher, or "
+                                  "the canteen's price in zenny or research points when you have none.",
+                       .aboutJa = "クエストから帰ったときと、ゲームを始めたときに、代わりに食事をします。高級お食事券を 1 枚使い、なければ食事場の代金を"
+                                  "ゼニーか調査ポイントで払います。",
                        .settings = gSettings, .settingCount = sCount, .changed = nullptr, .start = Start, .tick = Tick, .stop = Stop};

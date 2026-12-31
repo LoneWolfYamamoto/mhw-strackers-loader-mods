@@ -658,6 +658,11 @@ constexpr Place kPlaces[] = {
     {"MediaSelect", 237}};
 }  // namespace
 
+const char* SplKeyName(const char* name) {
+    for (const Place& k : kPlaces) if (!_stricmp(name, k.name)) return k.name;
+    return nullptr;
+}
+
 int KeyFromSplName(const char* name) {
     constexpr int kNumberPad[] = {82, 79, 80, 81, 75, 76, 77, 71, 72, 73};      // 0..9; Windows would give Insert, End ... for them
     for (const Place& k : kPlaces) {

@@ -8,39 +8,39 @@ Each mod also has a version for [SharpPluginLoader](https://github.com/Fexty1257
 
 | Mod (Nexus page) | Folder in `mods` | Version | Version for SharpPluginLoader |
 |---|---|---|---|
-| [Attack Faster with Any Weapon](https://www.nexusmods.com/monsterhunterworld/mods/9134) | `AttackFaster` | 1.1.0 | [C#](https://github.com/LoneWolfYamamoto/AttackFaster) |
-| [Normal Attacks Wound Monsters](https://www.nexusmods.com/monsterhunterworld/mods/9137) | `AttacksWound` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/AttacksWound) |
-| [Auto Meal](https://www.nexusmods.com/monsterhunterworld/mods/9136) | `AutoMeal` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/AutoMeal) |
-| [Skip Double Confirmations](https://www.nexusmods.com/monsterhunterworld/mods/9046) | `DoubleConfirmSkip` | 1.1.0 | [C#](https://github.com/LoneWolfYamamoto/DoubleConfirmSkip) |
-| [Guiding Lands Draw Limit Raise](https://www.nexusmods.com/monsterhunterworld/mods/9036) | `DrawLimitRaise` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/DrawLimitRaise) |
-| [Dual Blades Speed](https://www.nexusmods.com/monsterhunterworld/mods/9035) | `DualBladesSpeed` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/DualBladesSpeed) |
-| [Elderseal Dragon Boost](https://www.nexusmods.com/monsterhunterworld/mods/9139) | `EldersealDragonBoost` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/EldersealDragonBoost) |
-| [Fast Load](https://www.nexusmods.com/monsterhunterworld/mods/9148) | `FastLoad` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/FastLoad) |
-| [Guard Everything](https://www.nexusmods.com/monsterhunterworld/mods/9135) | `GuardEverything` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/GuardEverything) |
-| [Hunt in First Person](https://www.nexusmods.com/monsterhunterworld/mods/9147) | `HuntInFirstPerson` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/HuntInFirstPerson) |
-| [Lance Pierce and Flurry](https://www.nexusmods.com/monsterhunterworld/mods/9144) | `LancePierceFlurry` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/LancePierceFlurry) |
-| [Long Reach with Any Color Aura](https://www.nexusmods.com/monsterhunterworld/mods/9146) | `LongReach` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/LongReach) |
-| [Meld Ticket 40](https://www.nexusmods.com/monsterhunterworld/mods/9033) | `MeldTicket40` | 1.1.1 | [C#](https://github.com/LoneWolfYamamoto/MeldTicket40) |
-| [Mutually Multiplying Mega Barrels](https://www.nexusmods.com/monsterhunterworld/mods/9114) | `MultiplyingMegaBarrels` | 1.2.2 | [C#](https://github.com/LoneWolfYamamoto/MultiplyingMegaBarrels) |
-| [No Mount Buildup](https://www.nexusmods.com/monsterhunterworld/mods/9142) | `NoMountBuildup` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/NoMountBuildup) |
-| [Pickup All](https://www.nexusmods.com/monsterhunterworld/mods/9025) | `PickupAll` | 1.2.2 | [C#](https://github.com/LoneWolfYamamoto/PickupAll) |
-| [Pouch Reset Key](https://www.nexusmods.com/monsterhunterworld/mods/9037) | `PouchResetKey` | 1.3.2 | [C#](https://github.com/LoneWolfYamamoto/PouchResetKey) |
-| [Quest End Auto](https://www.nexusmods.com/monsterhunterworld/mods/9030) | `QuestEndAuto` | 1.1.2 | [C#](https://github.com/LoneWolfYamamoto/QuestEndAuto) |
-| [Quick Guard with Any Guard Weapon](https://www.nexusmods.com/monsterhunterworld/mods/9145) | `QuickGuard` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/QuickGuard) |
-| [Shiny Drops Galore](https://www.nexusmods.com/monsterhunterworld/mods/9115) | `ShinyDropsGalore` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/ShinyDropsGalore) |
-| [Skip Unskippable Cutscenes](https://www.nexusmods.com/monsterhunterworld/mods/9152) | `SkipCutscenes` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/SkipCutscenes) |
-| [Slinger Auto Load](https://www.nexusmods.com/monsterhunterworld/mods/9024) | `SlingerAutoLoad` | 1.0.2 | [C#](https://github.com/LoneWolfYamamoto/SlingerAutoLoad) |
-| [Slinger Mega Barrel Bomb](https://www.nexusmods.com/monsterhunterworld/mods/9133) | `SlingerMegaBarrel` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/SlingerMegaBarrel) |
-| [SnS Slinger Burst First](https://www.nexusmods.com/monsterhunterworld/mods/9021) | `SnsBurstFirst` | 1.0.3 | [C#](https://github.com/LoneWolfYamamoto/SnsBurstFirst) |
-| [SnS Clutch Claw Instant Uppercut](https://www.nexusmods.com/monsterhunterworld/mods/9020) | `SnsClawInstant` | 1.0.2 | [C#](https://github.com/LoneWolfYamamoto/SnsClawInstant) |
-| [SnS Quick Guard](https://www.nexusmods.com/monsterhunterworld/mods/9019) | `SnsQuickGuard` | 1.1.2 | [C#](https://github.com/LoneWolfYamamoto/SnsQuickGuard) |
-| [Steamworks Auto Press](https://www.nexusmods.com/monsterhunterworld/mods/9034) | `SteamAutoPress` | 1.2.2 | [C#](https://github.com/LoneWolfYamamoto/SteamAutoPress) |
-| [Monsters Target Only You](https://www.nexusmods.com/monsterhunterworld/mods/9138) | `TargetOnlyYou` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/TargetOnlyYou) |
-| [Travel Quick](https://www.nexusmods.com/monsterhunterworld/mods/9031) | `TravelQuick` | 1.1.2 | [C#](https://github.com/LoneWolfYamamoto/TravelQuick) |
+| [Attack Faster with Any Weapon](https://www.nexusmods.com/monsterhunterworld/mods/9134) | `AttackFaster` | 1.1.1 | [C#](https://github.com/LoneWolfYamamoto/AttackFaster) |
+| [Normal Attacks Wound Monsters](https://www.nexusmods.com/monsterhunterworld/mods/9137) | `AttacksWound` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/AttacksWound) |
+| [Auto Meal](https://www.nexusmods.com/monsterhunterworld/mods/9136) | `AutoMeal` | 1.1.0 | [C#](https://github.com/LoneWolfYamamoto/AutoMeal) |
+| [Skip Double Confirmations](https://www.nexusmods.com/monsterhunterworld/mods/9046) | `DoubleConfirmSkip` | 1.1.1 | [C#](https://github.com/LoneWolfYamamoto/DoubleConfirmSkip) |
+| [Guiding Lands Draw Limit Raise](https://www.nexusmods.com/monsterhunterworld/mods/9036) | `DrawLimitRaise` | 1.0.2 | [C#](https://github.com/LoneWolfYamamoto/DrawLimitRaise) |
+| [Dual Blades Speed](https://www.nexusmods.com/monsterhunterworld/mods/9035) | `DualBladesSpeed` | 1.0.2 | [C#](https://github.com/LoneWolfYamamoto/DualBladesSpeed) |
+| [Elderseal Dragon Boost](https://www.nexusmods.com/monsterhunterworld/mods/9139) | `EldersealDragonBoost` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/EldersealDragonBoost) |
+| [Fast Load](https://www.nexusmods.com/monsterhunterworld/mods/9148) | `FastLoad` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/FastLoad) |
+| [Guard Everything](https://www.nexusmods.com/monsterhunterworld/mods/9135) | `GuardEverything` | 1.0.2 | [C#](https://github.com/LoneWolfYamamoto/GuardEverything) |
+| [Hunt in First Person](https://www.nexusmods.com/monsterhunterworld/mods/9147) | `HuntInFirstPerson` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/HuntInFirstPerson) |
+| [Lance Pierce and Flurry](https://www.nexusmods.com/monsterhunterworld/mods/9144) | `LancePierceFlurry` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/LancePierceFlurry) |
+| [Long Reach with Any Color Aura](https://www.nexusmods.com/monsterhunterworld/mods/9146) | `LongReach` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/LongReach) |
+| [Meld Ticket 40](https://www.nexusmods.com/monsterhunterworld/mods/9033) | `MeldTicket40` | 1.1.2 | [C#](https://github.com/LoneWolfYamamoto/MeldTicket40) |
+| [Mutually Multiplying Mega Barrels](https://www.nexusmods.com/monsterhunterworld/mods/9114) | `MultiplyingMegaBarrels` | 1.2.3 | [C#](https://github.com/LoneWolfYamamoto/MultiplyingMegaBarrels) |
+| [No Mount Buildup](https://www.nexusmods.com/monsterhunterworld/mods/9142) | `NoMountBuildup` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/NoMountBuildup) |
+| [Pickup All](https://www.nexusmods.com/monsterhunterworld/mods/9025) | `PickupAll` | 1.2.3 | [C#](https://github.com/LoneWolfYamamoto/PickupAll) |
+| [Pouch Reset Key](https://www.nexusmods.com/monsterhunterworld/mods/9037) | `PouchResetKey` | 1.3.3 | [C#](https://github.com/LoneWolfYamamoto/PouchResetKey) |
+| [Quest End Auto](https://www.nexusmods.com/monsterhunterworld/mods/9030) | `QuestEndAuto` | 1.1.3 | [C#](https://github.com/LoneWolfYamamoto/QuestEndAuto) |
+| [Quick Guard with Any Guard Weapon](https://www.nexusmods.com/monsterhunterworld/mods/9145) | `QuickGuard` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/QuickGuard) |
+| [Shiny Drops Galore](https://www.nexusmods.com/monsterhunterworld/mods/9115) | `ShinyDropsGalore` | 1.0.2 | [C#](https://github.com/LoneWolfYamamoto/ShinyDropsGalore) |
+| [Skip Unskippable Cutscenes](https://www.nexusmods.com/monsterhunterworld/mods/9152) | `SkipCutscenes` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/SkipCutscenes) |
+| [Slinger Auto Load](https://www.nexusmods.com/monsterhunterworld/mods/9024) | `SlingerAutoLoad` | 1.0.3 | [C#](https://github.com/LoneWolfYamamoto/SlingerAutoLoad) |
+| [Slinger Mega Barrel Bomb](https://www.nexusmods.com/monsterhunterworld/mods/9133) | `SlingerMegaBarrel` | 1.0.2 | [C#](https://github.com/LoneWolfYamamoto/SlingerMegaBarrel) |
+| [SnS Slinger Burst First](https://www.nexusmods.com/monsterhunterworld/mods/9021) | `SnsBurstFirst` | 1.0.4 | [C#](https://github.com/LoneWolfYamamoto/SnsBurstFirst) |
+| [SnS Clutch Claw Instant Uppercut](https://www.nexusmods.com/monsterhunterworld/mods/9020) | `SnsClawInstant` | 1.0.3 | [C#](https://github.com/LoneWolfYamamoto/SnsClawInstant) |
+| [SnS Quick Guard](https://www.nexusmods.com/monsterhunterworld/mods/9019) | `SnsQuickGuard` | 1.1.3 | [C#](https://github.com/LoneWolfYamamoto/SnsQuickGuard) |
+| [Steamworks Auto Press](https://www.nexusmods.com/monsterhunterworld/mods/9034) | `SteamAutoPress` | 1.2.3 | [C#](https://github.com/LoneWolfYamamoto/SteamAutoPress) |
+| [Monsters Target Only You](https://www.nexusmods.com/monsterhunterworld/mods/9138) | `TargetOnlyYou` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/TargetOnlyYou) |
+| [Travel Quick](https://www.nexusmods.com/monsterhunterworld/mods/9031) | `TravelQuick` | 1.1.3 | [C#](https://github.com/LoneWolfYamamoto/TravelQuick) |
 
 ## What is in here
 
-- `base`: the part that all mods share: start and safety checks, settings file, log, hooks, reading the game, and the settings menu in the game (F5).
+- `base`: the part that all mods share: start and safety checks, settings file, log, hooks, reading the game, and the settings menu in the game (F5 or F6).
 - `mods/<name>`: one mod each. `mod.cpp` begins with a short description of what it does and how.
 - `build.py`: builds the DLLs.
 
@@ -77,7 +77,7 @@ Monster Hunter: World - Iceborne の自作 MOD のうち、[Stracker's Loader](h
 
 ## 中身
 
-- `base`：全部の MOD が使う共通部分です。起動時の確認、設定ファイル、ログ、フック、ゲームの値の読み取り、ゲーム内の設定メニュー（F5）が入っています。
+- `base`：全部の MOD が使う共通部分です。起動時の確認、設定ファイル、ログ、フック、ゲームの値の読み取り、ゲーム内の設定メニュー（F5 か F6）が入っています。
 - `mods/<名前>`：MOD ごとのソースです。`mod.cpp` の先頭に、何をどう行うかの短い説明（英語）があります。
 - `build.py`：DLL をビルドします。
 

@@ -147,6 +147,8 @@ bool KeyReleased(int key);                               // the key or one of it
 // the names of KeyFromName (LeftCtrl, 1 ...) are known, too. 0 = unknown, or not on this keyboard. Its names stand for places on the keyboard;
 // which key Windows sees there depends on the layout. Circumflex, At and Colon are the places of these signs on a Japanese keyboard.
 int KeyFromSplName(const char* name);
+// The same name as SharpPluginLoader writes it ("f5" -> "F5"); null when it does not know it. Upper and lower case do not matter to it.
+const char* SplKeyName(const char* name);
 enum Pad : std::uint32_t;                                // the bits as in SharpPluginLoader's Button; defined in lwy_pad.h
 // Several bits: one of them is enough, as in SharpPluginLoader. The pad is the one that the game uses (the first one for nearly everybody).
 bool PadDown(std::uint32_t button);

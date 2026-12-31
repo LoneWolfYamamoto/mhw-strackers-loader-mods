@@ -31,8 +31,9 @@ OverlayFn OverlayOf(const SharedMod& m);         // what is to be called now, or
 struct NoticeLine { char en[192], ja[192]; double seconds, until, since; };       // until 0 = it was not on the screen yet: its time begins there
 int Notices(const NoticeLine*& lines);           // what is to be seen now, the oldest first
 
-struct Options { int key; bool ja; float scale; };      // of LoneWolfMenu.ini
+struct Options { int key; bool ja; float scale; };      // of LoneWolfMenu.ini. key: the one that is shown, F5 when F5 and F6 both work
 const Options& MenuOptions();
+bool IsMenuKey(int key);                         // it opens and closes this menu
 void ChooseLanguage(bool ja);
 const char* OtherMenuKey();                      // the key of the menu of the SharpPluginLoader versions, "" when it is not there
 

@@ -11,7 +11,7 @@
 namespace lwy {
 
 constexpr std::uint32_t kSharedMagic = 0x3259574C, kProtocol = 2;       // "LWY2"
-constexpr std::uint32_t kMenuVersion = 9;                               // raise with every change of the menu
+constexpr std::uint32_t kMenuVersion = 10;                              // raise with every change of the menu
 
 struct SharedMod {                      // one per DLL, lives in that DLL
     std::uint32_t size, protocol, menuVersion, settingSize;             // sizeof(SharedMod), kProtocol, kMenuVersion, sizeof(Setting)

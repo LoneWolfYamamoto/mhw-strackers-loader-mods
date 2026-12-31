@@ -2,7 +2,8 @@
 //
 // Which dishes are on the menu, which ingredients a set meal is made of, and what a list of ingredients gives, worked out from the tables
 // inside the game and the state of the save. Everything here only reads, so the page in the menu can show a meal before it is ordered. mod.cpp
-// compares these results with the game's own functions once per start before they are used (SelfCheck).
+// compares these results with the game's own functions once per start before they are used, and again before every meal without a voucher
+// (SelfCheck).
 //
 // The random parts (which skills of the day a meal gets) follow the game's own random numbers, which start from a number in the save that
 // changes after every quest.
@@ -102,6 +103,35 @@ inline const char* FindPlaces(Places& to) {
     to.foodText = target("ingredient names", code(kFoodText) + 6, "48 8B 0D");
     to.menuText = target("dish names", code(kMenuText) + 3, "48 8B 0D");
     return wrong;
+}
+
+// Only for a meal without a voucher, which is paid in zenny or in research points. The game has two functions for each, and those for the points
+// are the same code with other numbers in it, so these numbers are looked at, too. When one looks different (another mod may have changed it),
+// just this way to pay is off.
+enum Currency { kZenny, kPoints };
+struct PayPlaces {
+    u64 price;                           // what a meal costs now, by the canteen's level; half of it while an event says so
+    u64 add;                             // (the save, the amount). When there is too little it leaves 0 and says nothing
+};
+PayPlaces gPay[2];                       // [Currency], 0 = not found
+constexpr u32 kBalance[2] = {0x94, 0x98};        // the place in the save
+
+inline const char* FindPayPlaces(Currency c, PayPlaces& to) {     // null = both were found, else what was not
+    constexpr const char* kPrice = "40 53 48 83 EC 20 48 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B C8 E8 ?? ?? ?? ?? 85 C0 B9 01 00 00 00 0F 44 C1 "
+                                   "48 8D 0D";
+    constexpr const char* kAdd = "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B F9 8B F2 48 83 C1 08 FF 15 ?? ?? ?? ?? 85 F6 79 18 8B C6 F7 D8 "
+                                 "39 87";
+    constexpr u64 kPriceAt[2] = {0xF15C80, 0xF15CE0}, kAddAt[2] = {0x1349990, 0x1349D10};
+    constexpr u64 kTable[2] = {0x31CABC8, 0x31CABD8};        // 100, 200, 300 zenny and 50, 100, 150 points
+    const u64 price = Exe() + kPriceAt[c], add = Exe() + kAddAt[c];
+    i32 way, first, second;              // to the table; the place in the save, where it is compared and where it is set to 0
+    to = {};
+    if (!Matches(price, kPrice) || !In(price + 0x27, way) || price + 0x2B + static_cast<u64>(static_cast<i64>(way)) != Exe() + kTable[c])
+        return "meal price: the game's code is not as expected";
+    if (!Matches(add, kAdd) || !Matches(add + 0x2C, "7D 0C C7 87") || !In(add + 0x28, first) || !In(add + 0x30, second) ||
+        first != static_cast<i32>(kBalance[c]) || second != first) return "paying: the game's code is not as expected";
+    to = {price, add};
+    return nullptr;
 }
 
 // ---------- meals ----------
@@ -264,6 +294,8 @@ struct Canteen {
     i32 mySets[36] = {};                 // [set + 6 * place], -1 = empty
     Name mySetNames[6];
     int festival = 0;                    // the festival dish served in this place, 0 = none
+    bool open = false;                   // closed = from a meal until the next quest is over
+    bool visited = false;                // an ingredient was looked at or ordered in this save: the counter was used at least once
 
     int Places() const { return 2 * level; }
     // unlocked in this save, or brought by the party right now
@@ -279,6 +311,13 @@ struct Canteen {
         c.used = {};
         c.party = withParty ? shared : Bits{};
         c.shared = {};
+        return c;
+    }
+    // The same canteen at the next meal without a voucher: the game clears what was used up when the hunter comes back.
+    Canteen NextTime() const {
+        Canteen c = *this;
+        c.voucher = 0;
+        c.used = {};
         return c;
     }
 };
@@ -311,11 +350,14 @@ inline const char* ReadCanteen(u64 save, int stage, Canteen& s) {
     struct { i32 open, voucher, other, stamina; } head;          // +0xE8
     struct { Bits used, fresh, shared; i32 daily[3]; } today;    // +0xF8
     char names[6][0x20];
-    if (!In(c + 0xE8, head) || !In(c + 0xF8, today) || !In(save + 0x102E60, s.unlocked) || !In(save + 0x102E80, s.mySets) ||
-        !In(save + 0x102F10, names) || !In(save + 0x102710, s.level) || !In(save + 0x102760, s.daySeed))
+    Bits looked;                         // ingredients that the player has seen
+    if (!In(c + 0xE8, head) || !In(c + 0xF8, today) || !In(save + 0x102E60, s.unlocked) || !In(save + 0x102E70, looked) ||
+        !In(save + 0x102E80, s.mySets) || !In(save + 0x102F10, names) || !In(save + 0x102710, s.level) || !In(save + 0x102760, s.daySeed))
         return "the canteen data cannot be read";
     if (s.level == 0) s.level = 1;
     if (s.level < 1 || s.level > 3) return "the canteen level is not as expected";
+    s.open = (head.open & 0xFF) == 1;    // one byte
+    s.visited = looked.w[0] || looked.w[1] || looked.w[2] || looked.w[3];
     s.voucher = head.voucher;
     s.stamina = head.stamina;
     if (s.voucher < 0 || s.voucher > 2 || s.stamina < 0 || s.stamina > 2) return "the voucher state is not as expected";
@@ -569,13 +611,20 @@ inline void MakeMenu(const Tables& t, const Canteen& s, Menu& menu) {
 }
 
 // ---------- what can be ordered ----------
-enum class Problem { None, NotServed, PlacesEmpty, WrongNumber, Locked, NotAMeal, NotChecked };
+enum class Problem { None, NotServed, PlacesEmpty, WrongNumber, Locked, NotAMeal, NotChecked, TooFew };
 
 inline bool IsFood(const Tables& t, int id) { return id >= 0 && id < kFoods && id < t.foodCount; }
 inline bool Before(const Foods& f, int i) { return std::find(f.of, f.of + i, f.of[i]) != f.of + i; }       // the same one stands before it
 
+// The counter takes no order without a Gourmet Voucher when fewer ingredients than places are left.
+inline bool EnoughFoods(const Canteen& s) {
+    int n = 0;
+    for (int id = 0; id < kFoods; ++id) n += s.Available(id);
+    return n >= s.Places();
+}
+
 // Whether these ingredients can be ordered as a meal of one's own: as many as the canteen asks for, all different, all unlocked in this save (or
-// brought by the party).
+// brought by the party), and none of them used up. (With a Gourmet Voucher nothing is used up.)
 inline Problem CanOrder(const Tables& t, const Canteen& s, const Foods& foods) {
     int n = 0;
     for (int i = 0; i < foods.n; ++i) {
@@ -586,6 +635,7 @@ inline Problem CanOrder(const Tables& t, const Canteen& s, const Foods& foods) {
     if (n == 0) return Problem::PlacesEmpty;
     if (n != s.Places()) return n < s.Places() ? Problem::PlacesEmpty : Problem::WrongNumber;
     for (int i = 0; i < foods.n; ++i) if (foods.of[i] != -1 && !s.CanUse(foods.of[i])) return Problem::Locked;
+    for (int i = 0; i < foods.n; ++i) if (s.voucher != kGourmet && s.used.Has(foods.of[i])) return Problem::TooFew;
     return Problem::None;
 }
 
