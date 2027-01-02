@@ -45,6 +45,7 @@ using i64 = std::int64_t;
 void ShowState(char* to, int size, bool ja);
 const char* ZoomStays(bool ja);
 const char* NoShoulders(bool ja);
+const char* NoSheathed(bool ja);
 char gAimText[512] = "0:90", gBlockedText[1024] = "147, 163, 68, 311, 312, 130, 240, 249, 250, 251";
 const char* const kBodyEn[] = {"Weapon only", "Arms and weapon", "Everything", "Nothing", nullptr};
 const char* const kBodyJa[] = {"武器だけ", "腕と武器", "全部", "何も見せない", nullptr};
@@ -96,6 +97,10 @@ Setting gSettings[] = {
     {.section = "Hide", .key = "HideArms", .flags = kIniOnly | kReset, .value = 1, .en = "Hide the arms",
      .helpEn = "Only together with HideAllButWeapon."},
     {.section = "Hide", .key = "HideBody", .flags = kIniOnly | kReset, .en = "Hide the whole hunter", .helpEn = "The weapons too."},
+    {.section = "Hide", .key = "HideSheathedWeapon", .en = "Hide the weapon while sheathed", .ja = "しまった武器を隠す",
+     .helpEn = "Works with \"Weapon only\". The weapon is shown again when you draw it.",
+     .helpJa = "「武器だけ」のときに効きます。武器を抜くと、また見えます。",
+     .iniHelp = "Works while only the weapon is shown: HideAllButWeapon=1, HideArms=1 and HideBody=0.", .grey = NoSheathed},
 
     {.section = "View", .key = "SmoothingPercent", .kind = Kind::Float, .flags = kMenuOnly | kAdvanced, .value = 95, .low = 0, .high = 95, .step = 1,
      .en = "Smoothing", .ja = "揺れをならす", .helpEn = "Takes out the shaking of the head.", .helpJa = "頭の揺れを抑えます。",
@@ -145,7 +150,7 @@ Setting gSettings[] = {
 enum {
     kNow, kState, kStartRow, kAtStart, kToggleKey,
     kViewGap, kFov, kEyeUp, kEyeForward, kNoZoom, kNoZoomDrawn, kNoZoomSheathed,
-    kHideGap, kBody, kHideHead, kHideUpperBody, kHideAllButWeapon, kHideArms, kHideBody,
+    kHideGap, kBody, kHideHead, kHideUpperBody, kHideAllButWeapon, kHideArms, kHideBody, kHideSheathed,
     kSmoothingPercent, kSmoothing, kTumblePercent, kTumble, kNearClip, kDrawDistance, kNoSeeThrough, kKeepShoulders, kSharedWrite, kLodFov,
     kOffInSpecial, kOnlyBasic, kAlign, kAimCameras, kBlockedCameras, kMarkKey, kSettingCount
 };
@@ -156,7 +161,7 @@ struct Camera { int table, number; };
 struct Options {
     float fov, eyeUp, eyeForward, smoothing, tumble, nearClip, drawDistance;
     bool noZoomDrawn, noZoomSheathed, noSeeThrough, lodFov, offInSpecial, onlyBasic, align;
-    bool hideHead, hideUpperBody, hideAllButWeapon, hideArms, hideBody, keepShoulders, sharedWrite;
+    bool hideHead, hideUpperBody, hideAllButWeapon, hideArms, hideBody, hideSheathed, keepShoulders, sharedWrite;
     Camera aim[128];
     int blocked[512], aimCount, blockedCount;
 };
@@ -1952,7 +1957,9 @@ void After(const Options& o, u64 self, bool shown) {
     const char* const off = gOn.load(std::memory_order_relaxed) ? "not first person now" : "first person off";
     const bool hide = gHideNow && gPlayer, visible = shown && gPlayer;
     const auto why = [&](const char* setting) { return hide || visible ? setting : off; };
-    if (hide && o.hideBody) {                    // the game's own request to draw nothing of the hunter; it clears both words in every frame
+    // the sheathed weapon: only where nothing but the weapons is shown, so the same request hides just them
+    const bool sheathed = hide && o.hideSheathed && o.hideAllButWeapon && o.hideArms && Get<u8>(gPlayer + hunter::kDrawn, 1) == 0;
+    if (hide && (o.hideBody || sheathed)) {      // the game's own request to draw nothing of the hunter; it clears both words in every frame
         u32 flags, keep;
         if (Read(gPlayer + hunter::kFlags, flags) && Read(gPlayer + hunter::kFlagsKeep, keep)) {
             if (!(flags & hunter::kHideAll)) Write(gPlayer + hunter::kFlags, flags | hunter::kHideAll);
@@ -2017,6 +2024,7 @@ bool On(int setting) { return gSettings[setting].On(); }
 
 // The rows that are grey in the menu while they do nothing.
 const char* ZoomStays(bool) { return gSettings[kFov].value < 30 ? "" : nullptr; }
+const char* NoSheathed(bool) { return On(kHideBody) || !On(kHideAllButWeapon) || !On(kHideArms) ? "" : nullptr; }
 const char* NoShoulders(bool) {
     return On(kHideBody) || (On(kHideAllButWeapon) ? On(kHideArms) : !On(kHideUpperBody)) ? "" : nullptr;
 }
@@ -2099,6 +2107,7 @@ void Changed() {
          .noZoomDrawn = On(kNoZoomDrawn), .noZoomSheathed = On(kNoZoomSheathed), .noSeeThrough = On(kNoSeeThrough), .lodFov = On(kLodFov),
          .offInSpecial = On(kOffInSpecial), .onlyBasic = On(kOnlyBasic), .align = On(kAlign), .hideHead = On(kHideHead),
          .hideUpperBody = On(kHideUpperBody), .hideAllButWeapon = On(kHideAllButWeapon), .hideArms = On(kHideArms), .hideBody = On(kHideBody),
+         .hideSheathed = On(kHideSheathed),
          .keepShoulders = On(kKeepShoulders), .sharedWrite = On(kSharedWrite), .aim = {}, .blocked = {}, .aimCount = 0, .blockedCount = 0};
     ReadLists(o);
     AcquireSRWLockExclusive(&gOptionsLock);

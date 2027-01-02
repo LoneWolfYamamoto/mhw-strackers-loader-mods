@@ -7,7 +7,8 @@
 //   - The game keeps everything that can show a button prompt in one table. A part of it is read in every frame, and what is within reach
 //     is read again in every frame. At most one point is picked in a frame.
 //   - Gathering points of a few known classes are emptied at once: one gather after the other, each time with a look whether the number of
-//     gathers left fell by exactly one. Other points and drops give one gather per pickup, a track is taken once.
+//     gathers left fell by exactly one. Monster drops too: in the Guiding Lands the game gives them a second gather with Geologist, and counts it
+//     as a gather left from the start. Other points and drops give one gather per pickup, a track is taken once.
 //   - Before a gather the pouch is asked, with the game's own reading functions, about the item that will really come out: a full pouch wastes
 //     no gather, and the game's "replace an item" window stays closed. A new kind of item is taken only while 2 slots of the item pouch are
 //     free, because auto-crafting can make a second kind out of one gather.
@@ -136,7 +137,7 @@ Setting gSettings[] = {
      .helpJa = "アイテムポーチは出発したときの中身に戻し、素材はアイテムボックスへ送ります。MOD「ポーチを戻すキー」が要ります。"},
 
     INI_SWITCH("Settings", "TakeAllGathers", 1, "Empty a gathering point at once", "採取ポイントの残りを 1 度に取る",
-               "Take every gather left of a gathering point at once. 0 takes one gather per pickup."),
+               "Take every gather left of a gathering point or a monster drop at once. 0 takes one gather per pickup."),
     {.section = "Settings", .key = "SkipItemIds", .kind = Kind::Text, .flags = kIniOnly, .en = "Items left alone", .ja = "拾わないアイテム",
      .helpEn = "Numbers of the items (the game's own ones) that are never picked up, e.g. 77, 99. Empty: nothing is skipped.",
      .text = gSkipText, .textSize = sizeof gSkipText},
@@ -954,9 +955,10 @@ const char* TakeOne(u64 player, u64 point, bool mustPrepare) {
 
 // null = the point can be emptied at once
 const char* OneByOne(const Point& p, const Values& v) {
-    if (!On(kTakeAll) || p.what != Gather) return "one per pickup";
-    if (!p.cls->takeAll) return "not a class that is emptied at once";
-    if (!(v.flags & 4) || (v.flags & 0x2612)) return "its flags";
+    const bool drop = p.what == Drop;
+    if (!On(kTakeAll) || (p.what != Gather && !drop)) return "one per pickup";
+    if (drop ? v.dropType != 1 && v.dropType != 4 : !p.cls->takeAll) return "not a class that is emptied at once";
+    if (!(v.flags & 4) || (v.flags & (drop ? 0x2610u : 0x2612u))) return "its flags";     // 2: gone when it is empty, every drop has it
     if (v.kind == 0x3B) return "goes away when it is picked";
     if (v.left < 1 || v.left > 16 || v.head > 15) return "its number of gathers";
     if (v.table ? v.lots != v.left : v.item == 0 || v.count == 0) return "its lots";
@@ -986,7 +988,7 @@ Result PickPoint(u64 player, const Point& p, int& atStart, double now) {
         };
         if (i > 0) {
             if (!ReadValues(p.owner, p.what == Drop, v)) { ends("values not readable", Result::Failed); break; }
-            if (!Alive(v.state) || v.taken || !(v.flags & 4) || (v.flags & 0x10)) { ends("the point changed", Result::Failed); break; }
+            if (!Alive(v.state) || v.taken || !(v.flags & 4) || (v.flags & 0x10) || (v.drawFlags & 0x800)) { ends("the point changed", Result::Failed); break; }
         }
         FillRequest(p);
         if (gRequest.target != p.owner) { ends("the filler changed the target", Result::Failed); break; }

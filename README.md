@@ -17,13 +17,13 @@ Each mod also has a version for [SharpPluginLoader](https://github.com/Fexty1257
 | [Elderseal Dragon Boost](https://www.nexusmods.com/monsterhunterworld/mods/9139) | `EldersealDragonBoost` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/EldersealDragonBoost) |
 | [Fast Load](https://www.nexusmods.com/monsterhunterworld/mods/9148) | `FastLoad` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/FastLoad) |
 | [Guard Everything](https://www.nexusmods.com/monsterhunterworld/mods/9135) | `GuardEverything` | 1.0.2 | [C#](https://github.com/LoneWolfYamamoto/GuardEverything) |
-| [Hunt in First Person](https://www.nexusmods.com/monsterhunterworld/mods/9147) | `HuntInFirstPerson` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/HuntInFirstPerson) |
+| [Hunt in First Person](https://www.nexusmods.com/monsterhunterworld/mods/9147) | `HuntInFirstPerson` | 1.1.0 | [C#](https://github.com/LoneWolfYamamoto/HuntInFirstPerson) |
 | [Lance Pierce and Flurry](https://www.nexusmods.com/monsterhunterworld/mods/9144) | `LancePierceFlurry` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/LancePierceFlurry) |
 | [Long Reach with Any Color Aura](https://www.nexusmods.com/monsterhunterworld/mods/9146) | `LongReach` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/LongReach) |
 | [Meld Ticket 40](https://www.nexusmods.com/monsterhunterworld/mods/9033) | `MeldTicket40` | 1.1.2 | [C#](https://github.com/LoneWolfYamamoto/MeldTicket40) |
 | [Mutually Multiplying Mega Barrels](https://www.nexusmods.com/monsterhunterworld/mods/9114) | `MultiplyingMegaBarrels` | 1.2.3 | [C#](https://github.com/LoneWolfYamamoto/MultiplyingMegaBarrels) |
 | [No Mount Buildup](https://www.nexusmods.com/monsterhunterworld/mods/9142) | `NoMountBuildup` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/NoMountBuildup) |
-| [Pickup All](https://www.nexusmods.com/monsterhunterworld/mods/9025) | `PickupAll` | 1.2.3 | [C#](https://github.com/LoneWolfYamamoto/PickupAll) |
+| [Pickup All](https://www.nexusmods.com/monsterhunterworld/mods/9025) | `PickupAll` | 1.2.4 | [C#](https://github.com/LoneWolfYamamoto/PickupAll) |
 | [Pouch Reset Key](https://www.nexusmods.com/monsterhunterworld/mods/9037) | `PouchResetKey` | 1.3.3 | [C#](https://github.com/LoneWolfYamamoto/PouchResetKey) |
 | [Quest End Auto](https://www.nexusmods.com/monsterhunterworld/mods/9030) | `QuestEndAuto` | 1.1.3 | [C#](https://github.com/LoneWolfYamamoto/QuestEndAuto) |
 | [Quick Guard with Any Guard Weapon](https://www.nexusmods.com/monsterhunterworld/mods/9145) | `QuickGuard` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/QuickGuard) |
