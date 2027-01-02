@@ -30,6 +30,7 @@ MODS = {
     'GuardEverything': ('1.0.2', 'Guard Everything'),
     'HuntInFirstPerson': ('1.1.0', 'Hunt in First Person'),
     'LancePierceFlurry': ('1.0.1', 'Lance Pierce and Flurry'),
+    'LbgAutoFire': ('1.0.0', 'Bowgun Auto Fire'),
     'LongReach': ('1.0.1', 'Long Reach with Any Color Aura'),
     'MeldTicket40': ('1.1.2', 'Meld Ticket 40'),
     'MultiplyingMegaBarrels': ('1.2.3', 'Mutually Multiplying Mega Barrels'),

@@ -19,6 +19,7 @@ Each mod also has a version for [SharpPluginLoader](https://github.com/Fexty1257
 | [Guard Everything](https://www.nexusmods.com/monsterhunterworld/mods/9135) | `GuardEverything` | 1.0.2 | [C#](https://github.com/LoneWolfYamamoto/GuardEverything) |
 | [Hunt in First Person](https://www.nexusmods.com/monsterhunterworld/mods/9147) | `HuntInFirstPerson` | 1.1.0 | [C#](https://github.com/LoneWolfYamamoto/HuntInFirstPerson) |
 | [Lance Pierce and Flurry](https://www.nexusmods.com/monsterhunterworld/mods/9144) | `LancePierceFlurry` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/LancePierceFlurry) |
+| [Bowgun Auto Fire](https://www.nexusmods.com/monsterhunterworld/mods/9185) | `LbgAutoFire` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/LbgAutoFire) |
 | [Long Reach with Any Color Aura](https://www.nexusmods.com/monsterhunterworld/mods/9146) | `LongReach` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/LongReach) |
 | [Meld Ticket 40](https://www.nexusmods.com/monsterhunterworld/mods/9033) | `MeldTicket40` | 1.1.2 | [C#](https://github.com/LoneWolfYamamoto/MeldTicket40) |
 | [Mutually Multiplying Mega Barrels](https://www.nexusmods.com/monsterhunterworld/mods/9114) | `MultiplyingMegaBarrels` | 1.2.3 | [C#](https://github.com/LoneWolfYamamoto/MultiplyingMegaBarrels) |
