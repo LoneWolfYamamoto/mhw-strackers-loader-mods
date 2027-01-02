@@ -39,6 +39,8 @@ MODS = {
     'BuffAll': ('1.0.0', 'Seed Combo'),
     'MultiHit': ('1.0.0', 'Multi Hit'),
     'AutoBounty': ('1.0.0', 'Auto Bounties'),
+    'AutoSupply': ('1.0.0', 'Auto Supply'),
+    'AutoSharpen': ('1.0.0', 'Auto Sharpen'),
     'LongReach': ('1.0.1', 'Long Reach with Any Color Aura'),
     'MeldTicket40': ('1.1.2', 'Meld Ticket 40'),
     'MultiplyingMegaBarrels': ('1.2.3', 'Mutually Multiplying Mega Barrels'),

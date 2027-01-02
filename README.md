@@ -28,6 +28,8 @@ Each mod also has a version for [SharpPluginLoader](https://github.com/Fexty1257
 | [Seed Combo](https://www.nexusmods.com/monsterhunterworld/mods/9191) | `BuffAll` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/BuffAll) |
 | [Multi Hit](https://www.nexusmods.com/monsterhunterworld/mods/9192) | `MultiHit` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/MultiHit) |
 | [Auto Bounties](https://www.nexusmods.com/monsterhunterworld/mods/9193) | `AutoBounty` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/AutoBounty) |
+| [Auto Supply](https://www.nexusmods.com/monsterhunterworld/mods/9194) | `AutoSupply` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/AutoSupply) |
+| [Auto Sharpen](https://www.nexusmods.com/monsterhunterworld/mods/9195) | `AutoSharpen` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/AutoSharpen) |
 | [Long Reach with Any Color Aura](https://www.nexusmods.com/monsterhunterworld/mods/9146) | `LongReach` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/LongReach) |
 | [Meld Ticket 40](https://www.nexusmods.com/monsterhunterworld/mods/9033) | `MeldTicket40` | 1.1.2 | [C#](https://github.com/LoneWolfYamamoto/MeldTicket40) |
 | [Mutually Multiplying Mega Barrels](https://www.nexusmods.com/monsterhunterworld/mods/9114) | `MultiplyingMegaBarrels` | 1.2.3 | [C#](https://github.com/LoneWolfYamamoto/MultiplyingMegaBarrels) |
