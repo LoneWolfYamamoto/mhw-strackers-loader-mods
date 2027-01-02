@@ -20,6 +20,14 @@ Each mod also has a version for [SharpPluginLoader](https://github.com/Fexty1257
 | [Hunt in First Person](https://www.nexusmods.com/monsterhunterworld/mods/9147) | `HuntInFirstPerson` | 1.1.0 | [C#](https://github.com/LoneWolfYamamoto/HuntInFirstPerson) |
 | [Lance Pierce and Flurry](https://www.nexusmods.com/monsterhunterworld/mods/9144) | `LancePierceFlurry` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/LancePierceFlurry) |
 | [Bowgun Auto Fire](https://www.nexusmods.com/monsterhunterworld/mods/9185) | `LbgAutoFire` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/LbgAutoFire) |
+| [Dodge Slow Motion](https://www.nexusmods.com/monsterhunterworld/mods/9186) | `DodgeSlowMo` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/DodgeSlowMo) |
+| [Photo Mode](https://www.nexusmods.com/monsterhunterworld/mods/9187) | `PhotoMode` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/PhotoMode) |
+| [Auto Guard](https://www.nexusmods.com/monsterhunterworld/mods/9188) | `AutoGuard` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/AutoGuard) |
+| [Auto Carve](https://www.nexusmods.com/monsterhunterworld/mods/9189) | `AutoCarve` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/AutoCarve) |
+| [Stress Free](https://www.nexusmods.com/monsterhunterworld/mods/9190) | `StressFree` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/StressFree) |
+| [Seed Combo](https://www.nexusmods.com/monsterhunterworld/mods/9191) | `BuffAll` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/BuffAll) |
+| [Multi Hit](https://www.nexusmods.com/monsterhunterworld/mods/9192) | `MultiHit` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/MultiHit) |
+| [Auto Bounties](https://www.nexusmods.com/monsterhunterworld/mods/9193) | `AutoBounty` | 1.0.0 | [C#](https://github.com/LoneWolfYamamoto/AutoBounty) |
 | [Long Reach with Any Color Aura](https://www.nexusmods.com/monsterhunterworld/mods/9146) | `LongReach` | 1.0.1 | [C#](https://github.com/LoneWolfYamamoto/LongReach) |
 | [Meld Ticket 40](https://www.nexusmods.com/monsterhunterworld/mods/9033) | `MeldTicket40` | 1.1.2 | [C#](https://github.com/LoneWolfYamamoto/MeldTicket40) |
 | [Mutually Multiplying Mega Barrels](https://www.nexusmods.com/monsterhunterworld/mods/9114) | `MultiplyingMegaBarrels` | 1.2.3 | [C#](https://github.com/LoneWolfYamamoto/MultiplyingMegaBarrels) |
